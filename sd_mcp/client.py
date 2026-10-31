@@ -4,6 +4,7 @@ Each generation spawns `sd-cli`, which loads the model, renders one image and ex
 so nothing stays resident and VRAM is free between requests.
 """
 
+import io
 import os
 import random
 import re
@@ -13,11 +14,14 @@ import threading
 import time
 from pathlib import Path
 
+from PIL import Image as PILImage
+
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CLI = ROOT / "bin" / "sd-cli.exe"
 DEFAULT_MODEL_DIR = ROOT / "models" / "qwen-image-2.1"
 DEFAULT_OUTPUT_DIR = ROOT / "samples"
 GENERATE_TIMEOUT_S = 1800
+THUMB_MAX_SIDE = 384
 
 DIFFUSION_FILE = "qwen_image_2.1-Q8_0.gguf"
 LLM_FILE = "Qwen3VL-8B-Instruct-Q8_0.gguf"
@@ -154,6 +158,16 @@ def save(png: bytes, prompt: str, seed: int) -> Path:
     path = out / f"{time.strftime('%Y%m%d-%H%M%S')}_s{seed}_{slug(prompt)}.png"
     path.write_bytes(png)
     return path
+
+
+def thumbnail(png: bytes, max_side: int = THUMB_MAX_SIDE) -> bytes:
+    """Downscale to a small JPEG so the tool result stays far below MCP size limits."""
+    with PILImage.open(io.BytesIO(png)) as im:
+        im = im.convert("RGB")
+        im.thumbnail((max_side, max_side))
+        buf = io.BytesIO()
+        im.save(buf, format="JPEG", quality=80)
+        return buf.getvalue()
 
 
 def status() -> str:

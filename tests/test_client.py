@@ -100,3 +100,19 @@ def test_save_names_file_with_seed_and_slug(tmp_path, monkeypatch):
 
 def test_status_ready(fake_install):
     assert client.status().startswith("ready")
+
+
+def test_thumbnail_is_small_jpeg():
+    import io
+
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.effect_noise((2048, 1024), 80).convert("RGB").save(buf, format="PNG")
+    big = buf.getvalue()
+    thumb = client.thumbnail(big)
+    im = Image.open(io.BytesIO(thumb))
+    assert im.format == "JPEG"
+    assert max(im.size) == client.THUMB_MAX_SIDE
+    assert im.size == (384, 192)
+    assert len(thumb) < 100_000 < len(big)

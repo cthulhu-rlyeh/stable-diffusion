@@ -29,6 +29,9 @@ async def generate_image(
 ) -> list:
     """Generate image(s) with Qwen-Image-2.1 and save them locally.
 
+    Returns the saved full-size file path(s) plus a small JPEG thumbnail of each
+    (the full PNG is too large to return inline).
+
     width/height: multiples of 32, 256-2048 (1024x1024 is the sweet spot; larger
     is slower and uses more VRAM). steps: 20-40 is typical. cfg_scale: prompt
     adherence, around 4-7. Natural-language, detailed prompts work best, and the
@@ -47,7 +50,7 @@ async def generate_image(
         )
         path = client.save(png, prompt, used)
         lines.append(f"{path} (seed {used})")
-        results.append(Image(data=png, format="png"))
+        results.append(Image(data=client.thumbnail(png), format="jpeg"))
     return ["\n".join(lines), *results]
 
 
