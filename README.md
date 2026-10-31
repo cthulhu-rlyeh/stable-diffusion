@@ -1,10 +1,22 @@
 # stable-diffusion
 
-A self-hosted Stable Diffusion server plus a small MCP server so Claude can generate images from chat.
+A small MCP server so Claude can generate images from chat using a local [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) build and Qwen-Image-2.1 on the local GPU. Generation is one-shot: each call spawns `sd-cli`, which loads the model, renders one image and exits, so nothing stays resident between requests.
 
-- `server/` - Dockerfile and compose file for [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) (CPU-only). Deployed to `/srv/sd` on the host `mini02`.
-- `sd_mcp/` - MCP server (`generate_image`, `server_status`) that calls the server's OpenAI-compatible API.
-- `tests/` - unit tests for the client (`pytest`).
+- `sd_mcp/client.py` - builds and runs the `sd-cli` command, validates input, saves images.
+- `sd_mcp/server.py` - MCP wrapper (`generate_image`, `server_status`).
+- `tests/` - unit tests for the client (`pytest`, no GPU needed; `subprocess.run` is faked).
+- `bin/`, `models/` - the sd.cpp binary and model files (gitignored, see below).
+
+## Command line
+
+`sd.cmd` runs the same generator as the MCP tool (`sd_mcp/cli.py` calls `client.generate`/`client.save`, and shares its defaults), so it works from any terminal:
+
+```bat
+C:\projects\stable-diffusion\sd.cmd "a red fox in snow" -W 1536 -H 1024 --count 2
+C:\projects\stable-diffusion\sd.cmd --status
+```
+
+Flags: `-n` negative prompt, `-W`/`-H` size, `--steps`, `--cfg`, `-s` seed, `-c` count. Images land in `samples/` and the paths are printed. Add the repo folder to `PATH` to just type `sd`.
 
 ## Local setup
 
@@ -14,9 +26,20 @@ python -m venv .venv
 .venv/Scripts/python.exe -m pytest
 ```
 
-`.mcp.json` registers the MCP server for Claude Code in this directory. Configuration is by environment variable:
-`SD_URL` (default `http://192.168.4.29:7860`) and `SD_OUTPUT_DIR` (default `./samples`).
+`.mcp.json` registers the MCP server for Claude Code in this directory. Optional environment variables:
+`SD_CLI` (default `bin/sd-cli.exe`), `SD_MODEL_DIR` (default `models/qwen-image-2.1`) and `SD_OUTPUT_DIR` (default `samples/`).
 
-## Server deploy
+## Binary and models
 
-On the host, in `/srv/sd`: copy `server/Dockerfile` and `server/compose.yaml` there, put a model in `models/`, create `.env` from `server/.env.example`, then `docker compose up -d --build`. See `CLAUDE.md` for details and gotchas.
+From the [stable-diffusion.cpp releases](https://github.com/leejet/stable-diffusion.cpp/releases) (tested with `master-1030-0a06712`), unzip into `bin/`:
+
+- `sd-master-<hash>-bin-win-cuda12-x64.zip`
+- `cudart-sd-bin-win-cu12-x64.zip` (CUDA runtime DLLs; without them the CUDA backend silently fails to load and sd-cli falls back to the CPU)
+
+Download into `models/qwen-image-2.1/`:
+
+- `qwen_image_2.1-Q8_0.gguf` from `leejet/Qwen-Image-2.1-GGUF`
+- `Qwen3VL-8B-Instruct-Q8_0.gguf` from `Qwen/Qwen3-VL-8B-Instruct-GGUF`
+- `qwen_image_2.1_vae_bf16.safetensors` from `Comfy-Org/Qwen-Image-2.1` (`vae/`)
+
+Qwen-Image-2.1 is released under a non-commercial research license.

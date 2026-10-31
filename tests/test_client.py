@@ -1,7 +1,5 @@
-import base64
-import json
-import threading
-from http.server import BaseHTTPRequestHandler, HTTPServer
+import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -10,68 +8,87 @@ from sd_mcp import client
 PNG = b"\x89PNG\r\n\x1a\nfake"
 
 
-class _Handler(BaseHTTPRequestHandler):
-    seen: list = []
-
-    def do_GET(self):
-        self.send_response(200)
-        self.end_headers()
-
-    def do_POST(self):
-        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        _Handler.seen.append(body)
-        self.send_response(200)
-        self.end_headers()
-        self.wfile.write(json.dumps({"data": [{"b64_json": base64.b64encode(PNG).decode()}]}).encode())
-
-    def log_message(self, *a):
-        pass
-
-
 @pytest.fixture()
-def fake_server(monkeypatch):
-    _Handler.seen = []
-    srv = HTTPServer(("127.0.0.1", 0), _Handler)
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-    monkeypatch.setenv("SD_URL", f"http://127.0.0.1:{srv.server_port}")
-    yield _Handler
-    srv.shutdown()
+def fake_install(tmp_path, monkeypatch):
+    """Point the client at fake binary/model files and capture the sd-cli invocation."""
+    cli = tmp_path / "sd-cli.exe"
+    models = tmp_path / "models"
+    models.mkdir()
+    for p in (cli, models / client.DIFFUSION_FILE, models / client.LLM_FILE, models / client.VAE_FILE):
+        p.write_bytes(b"x")
+    monkeypatch.setenv("SD_CLI", str(cli))
+    monkeypatch.setenv("SD_MODEL_DIR", str(models))
+    monkeypatch.setenv("SD_OUTPUT_DIR", str(tmp_path / "out"))
+
+    calls: list = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        if getattr(fake_run, "fail", False):
+            return subprocess.CompletedProcess(cmd, 1, "", "[E] CUDA out of memory\n")
+        Path(cmd[cmd.index("-o") + 1]).write_bytes(PNG)
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(client.subprocess, "run", fake_run)
+    fake_run.calls = calls
+    return fake_run
 
 
-def test_build_prompt_nests_steps_and_embeds_seed():
-    p = client.build_prompt("a fox", "blurry", 7, 2)
-    text, tag = p.split("<sd_cpp_extra_args>")
-    assert text == "a fox"
-    extra = json.loads(tag.removesuffix("</sd_cpp_extra_args>"))
-    assert extra == {"seed": 7, "sample_params": {"sample_steps": 2}, "negative_prompt": "blurry"}
-    assert "negative_prompt" not in json.loads(client.build_prompt("x", "", 1, 4).split(">", 1)[1].split("</")[0])
+def _arg(cmd, flag):
+    return cmd[cmd.index(flag) + 1]
 
 
-@pytest.mark.parametrize("w,h", [(500, 512), (512, 128), (2048, 512)])
+def test_generate_builds_expected_command(fake_install):
+    png, seed = client.generate("a fox", negative_prompt="blurry", width=1280, height=768, steps=25, cfg_scale=5, seed=7)
+    assert png == PNG and seed == 7
+    cmd = fake_install.calls[0]
+    assert _arg(cmd, "-p") == "a fox" and _arg(cmd, "-n") == "blurry"
+    assert (_arg(cmd, "-W"), _arg(cmd, "-H")) == ("1280", "768")
+    assert _arg(cmd, "--steps") == "25" and _arg(cmd, "--cfg-scale") == "5" and _arg(cmd, "-s") == "7"
+    assert "--offload-to-cpu" in cmd
+    assert _arg(cmd, "--diffusion-model").endswith(client.DIFFUSION_FILE)
+    assert _arg(cmd, "--llm").endswith(client.LLM_FILE)
+
+
+def test_no_negative_flag_when_empty(fake_install):
+    client.generate("a fox", seed=1)
+    assert "-n" not in fake_install.calls[0]
+
+
+def test_random_seed_is_reported(fake_install):
+    _, seed = client.generate("a fox")
+    assert _arg(fake_install.calls[0], "-s") == str(seed)
+
+
+@pytest.mark.parametrize("w,h", [(500, 512), (512, 128), (4096, 512)])
 def test_validate_size_rejects_bad(w, h):
     with pytest.raises(client.SDError):
         client.validate_size(w, h)
 
 
-def test_generate_roundtrip(fake_server):
-    png, seed = client.generate("a fox", seed=5, steps=3)
-    assert png == PNG and seed == 5
-    sent = fake_server.seen[0]
-    assert sent["size"] == "512x512" and sent["response_format"] == "b64_json"
-    assert '"sample_steps": 3' in sent["prompt"]
+def test_validate_size_accepts_large():
+    client.validate_size(2048, 1536)
 
 
-def test_generate_unreachable(monkeypatch):
-    monkeypatch.setenv("SD_URL", "http://127.0.0.1:9")
-    with pytest.raises(client.SDError, match="cannot reach"):
+def test_bad_args_rejected(fake_install):
+    for kwargs in ({"prompt": "  "}, {"prompt": "x", "steps": 0}, {"prompt": "x", "cfg_scale": 99}):
+        with pytest.raises(client.SDError):
+            client.generate(**kwargs)
+    assert fake_install.calls == []
+
+
+def test_cli_failure_reports_tail(fake_install):
+    fake_install.fail = True
+    with pytest.raises(client.SDError, match="out of memory"):
         client.generate("a fox")
 
 
-def test_empty_prompt_and_steps_rejected():
-    with pytest.raises(client.SDError):
-        client.generate("  ")
-    with pytest.raises(client.SDError):
-        client.generate("x", steps=0)
+def test_missing_files_reported(monkeypatch, tmp_path):
+    monkeypatch.setenv("SD_CLI", str(tmp_path / "nope.exe"))
+    monkeypatch.setenv("SD_MODEL_DIR", str(tmp_path))
+    with pytest.raises(client.SDError, match="missing files"):
+        client.generate("a fox")
+    assert "NOT READY" in client.status()
 
 
 def test_save_names_file_with_seed_and_slug(tmp_path, monkeypatch):
@@ -81,7 +98,5 @@ def test_save_names_file_with_seed_and_slug(tmp_path, monkeypatch):
     assert path.name.endswith("_s42_a-red-fox-in-snow.png")
 
 
-def test_status_up_and_down(fake_server, monkeypatch):
-    assert "is up" in client.status()
-    monkeypatch.setenv("SD_URL", "http://127.0.0.1:9")
-    assert "DOWN" in client.status(timeout=1)
+def test_status_ready(fake_install):
+    assert client.status().startswith("ready")

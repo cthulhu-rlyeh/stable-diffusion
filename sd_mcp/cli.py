@@ -1,0 +1,51 @@
+"""Command-line front end to the same generator the MCP server uses.
+
+    sd "a red fox in snow" -W 1536 -H 1024 --count 2
+    sd --status
+"""
+
+import argparse
+import sys
+
+from . import client
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="sd", description="Generate images locally with Qwen-Image-2.1.")
+    p.add_argument("prompt", nargs="?", help="what to draw")
+    p.add_argument("-n", "--negative", default="", help="negative prompt")
+    p.add_argument("-W", "--width", type=int, default=client.DEFAULT_SIZE)
+    p.add_argument("-H", "--height", type=int, default=client.DEFAULT_SIZE)
+    p.add_argument("--steps", type=int, default=client.DEFAULT_STEPS)
+    p.add_argument("--cfg", type=float, default=client.DEFAULT_CFG, help="cfg scale")
+    p.add_argument("-s", "--seed", type=int, default=None, help="omit for random")
+    p.add_argument("-c", "--count", type=int, default=1, help="1-4, consecutive seeds")
+    p.add_argument("--status", action="store_true", help="check binary and model files, then exit")
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.status:
+        print(client.status())
+        return 0
+    if not args.prompt:
+        parser.error("a prompt is required")
+    if not 1 <= args.count <= 4:
+        parser.error("count must be between 1 and 4")
+    try:
+        for i in range(args.count):
+            seed = None if args.seed is None else args.seed + i
+            png, used = client.generate(
+                args.prompt, args.negative, args.width, args.height, args.steps, args.cfg, seed
+            )
+            print(f"{client.save(png, args.prompt, used)} (seed {used})", flush=True)
+    except client.SDError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

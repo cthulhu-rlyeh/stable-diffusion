@@ -1,92 +1,151 @@
-"""HTTP client for the stable-diffusion.cpp server (OpenAI-compatible images API)."""
+"""One-shot runner for the local stable-diffusion.cpp CLI (Qwen-Image-2.1 on the local GPU).
 
-import base64
-import json
+Each generation spawns `sd-cli`, which loads the model, renders one image and exits,
+so nothing stays resident and VRAM is free between requests.
+"""
+
 import os
 import random
 import re
+import subprocess
+import tempfile
+import threading
 import time
-import urllib.error
-import urllib.request
 from pathlib import Path
 
-DEFAULT_URL = "http://192.168.4.29:7860"
-DEFAULT_OUTPUT_DIR = Path(__file__).resolve().parent.parent / "samples"
-GENERATE_TIMEOUT_S = 900
+ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_CLI = ROOT / "bin" / "sd-cli.exe"
+DEFAULT_MODEL_DIR = ROOT / "models" / "qwen-image-2.1"
+DEFAULT_OUTPUT_DIR = ROOT / "samples"
+GENERATE_TIMEOUT_S = 1800
+
+DIFFUSION_FILE = "qwen_image_2.1-Q8_0.gguf"
+LLM_FILE = "Qwen3VL-8B-Instruct-Q8_0.gguf"
+VAE_FILE = "qwen_image_2.1_vae_bf16.safetensors"
+
+MIN_SIZE, MAX_SIZE, SIZE_MULTIPLE = 256, 2048, 32
+DEFAULT_SIZE, DEFAULT_STEPS, DEFAULT_CFG = 1024, 30, 6.0
+
+# The GPU can only run one job; serialize requests instead of letting them fight over VRAM.
+_run_lock = threading.Lock()
 
 
 class SDError(RuntimeError):
     pass
 
 
-def base_url() -> str:
-    return os.environ.get("SD_URL", DEFAULT_URL).rstrip("/")
+def cli_path() -> Path:
+    return Path(os.environ.get("SD_CLI", DEFAULT_CLI))
+
+
+def model_dir() -> Path:
+    return Path(os.environ.get("SD_MODEL_DIR", DEFAULT_MODEL_DIR))
 
 
 def output_dir() -> Path:
     return Path(os.environ.get("SD_OUTPUT_DIR", DEFAULT_OUTPUT_DIR))
 
 
-def build_prompt(prompt: str, negative_prompt: str, seed: int, steps: int) -> str:
-    """Embed per-request overrides in the prompt.
-
-    sd-server reads them from an <sd_cpp_extra_args> JSON tag. Steps must be
-    nested under sample_params; a top-level "steps" key is silently ignored.
-    """
-    extra: dict = {"seed": seed, "sample_params": {"sample_steps": steps}}
-    if negative_prompt:
-        extra["negative_prompt"] = negative_prompt
-    return f"{prompt}<sd_cpp_extra_args>{json.dumps(extra)}</sd_cpp_extra_args>"
-
-
-def validate_size(width: int, height: int) -> str:
+def validate_size(width: int, height: int) -> None:
     for name, v in (("width", width), ("height", height)):
-        if not 256 <= v <= 1024 or v % 64:
-            raise SDError(f"{name}={v}: must be a multiple of 64 between 256 and 1024")
-    return f"{width}x{height}"
+        if not MIN_SIZE <= v <= MAX_SIZE or v % SIZE_MULTIPLE:
+            raise SDError(
+                f"{name}={v}: must be a multiple of {SIZE_MULTIPLE} between {MIN_SIZE} and {MAX_SIZE}"
+            )
 
 
 def slug(text: str, limit: int = 40) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:limit] or "image"
 
 
+def build_command(
+    prompt: str,
+    negative_prompt: str,
+    width: int,
+    height: int,
+    steps: int,
+    cfg_scale: float,
+    seed: int,
+    out_path: Path,
+) -> list[str]:
+    md = model_dir()
+    cmd = [
+        str(cli_path()),
+        "--diffusion-model", str(md / DIFFUSION_FILE),
+        "--vae", str(md / VAE_FILE),
+        "--llm", str(md / LLM_FILE),
+        "-p", prompt,
+        "-W", str(width),
+        "-H", str(height),
+        "--steps", str(steps),
+        "--cfg-scale", str(cfg_scale),
+        "--sampling-method", "euler",
+        "--offload-to-cpu",
+        "-s", str(seed),
+        "-o", str(out_path),
+    ]
+    if negative_prompt:
+        cmd += ["-n", negative_prompt]
+    return cmd
+
+
+def missing_files() -> list[Path]:
+    md = model_dir()
+    needed = [cli_path(), md / DIFFUSION_FILE, md / LLM_FILE, md / VAE_FILE]
+    return [p for p in needed if not p.is_file()]
+
+
+def _tail(text: str, lines: int = 12) -> str:
+    # sd-cli redraws progress bars with carriage returns; drop them so the tail is readable.
+    kept = [ln for ln in text.replace("\r", "\n").splitlines() if ln.strip() and not ln.lstrip().startswith("|")]
+    return "\n".join(kept[-lines:])
+
+
 def generate(
     prompt: str,
     negative_prompt: str = "",
-    width: int = 512,
-    height: int = 512,
-    steps: int = 4,
+    width: int = DEFAULT_SIZE,
+    height: int = DEFAULT_SIZE,
+    steps: int = DEFAULT_STEPS,
+    cfg_scale: float = DEFAULT_CFG,
     seed: int | None = None,
 ) -> tuple[bytes, int]:
-    """Generate one image. Returns (png_bytes, seed_used)."""
+    """Render one image. Returns (png_bytes, seed_used)."""
     if not prompt.strip():
         raise SDError("prompt is empty")
-    if not 1 <= steps <= 20:
-        raise SDError(f"steps={steps}: must be between 1 and 20")
+    if not 1 <= steps <= 100:
+        raise SDError(f"steps={steps}: must be between 1 and 100")
+    if not 0 <= cfg_scale <= 20:
+        raise SDError(f"cfg_scale={cfg_scale}: must be between 0 and 20")
+    validate_size(width, height)
+    missing = missing_files()
+    if missing:
+        raise SDError("missing files: " + ", ".join(str(p) for p in missing))
     if seed is None:
         seed = random.randrange(2**31)
-    body = {
-        "prompt": build_prompt(prompt, negative_prompt, seed, steps),
-        "n": 1,
-        "size": validate_size(width, height),
-        "response_format": "b64_json",
-    }
-    req = urllib.request.Request(
-        f"{base_url()}/v1/images/generations",
-        json.dumps(body).encode(),
-        {"Content-Type": "application/json"},
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=GENERATE_TIMEOUT_S) as r:
-            data = json.load(r)
-    except urllib.error.HTTPError as e:
-        raise SDError(f"server returned HTTP {e.code}: {e.read()[:300].decode(errors='replace')}") from e
-    except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
-        raise SDError(f"cannot reach {base_url()}: {e}") from e
-    try:
-        return base64.b64decode(data["data"][0]["b64_json"]), seed
-    except (KeyError, IndexError, ValueError) as e:
-        raise SDError(f"unexpected response shape: {str(data)[:200]}") from e
+
+    with tempfile.TemporaryDirectory(prefix="sd_") as tmp:
+        out_path = Path(tmp) / "out.png"
+        cmd = build_command(prompt, negative_prompt, width, height, steps, cfg_scale, seed, out_path)
+        with _run_lock:
+            try:
+                proc = subprocess.run(
+                    cmd,
+                    capture_output=True,
+                    text=True,
+                    errors="replace",
+                    timeout=GENERATE_TIMEOUT_S,
+                    cwd=cli_path().parent,
+                )
+            except subprocess.TimeoutExpired as e:
+                raise SDError(f"sd-cli timed out after {GENERATE_TIMEOUT_S}s") from e
+            except OSError as e:
+                raise SDError(f"cannot run {cli_path()}: {e}") from e
+        if proc.returncode != 0 or not out_path.is_file():
+            raise SDError(
+                f"sd-cli failed (exit {proc.returncode}):\n{_tail(proc.stdout + proc.stderr)}"
+            )
+        return out_path.read_bytes(), seed
 
 
 def save(png: bytes, prompt: str, seed: int) -> Path:
@@ -97,10 +156,21 @@ def save(png: bytes, prompt: str, seed: int) -> Path:
     return path
 
 
-def status(timeout: float = 5) -> str:
-    """One-line health summary; never raises."""
+def status() -> str:
+    """One-line readiness summary; never raises."""
+    missing = missing_files()
+    if missing:
+        return "NOT READY, missing: " + ", ".join(str(p) for p in missing)
+    gpu = "GPU unknown"
     try:
-        with urllib.request.urlopen(base_url() + "/", timeout=timeout) as r:
-            return f"{base_url()} is up (HTTP {r.status})"
-    except Exception as e:  # noqa: BLE001 - report any failure as status text
-        return f"{base_url()} is DOWN: {e}"
+        r = subprocess.run(
+            ["nvidia-smi", "--query-gpu=name,memory.used,memory.total", "--format=csv,noheader"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        if r.returncode == 0 and r.stdout.strip():
+            gpu = r.stdout.strip().splitlines()[0]
+    except Exception:  # noqa: BLE001 - nvidia-smi is optional, status must not raise
+        pass
+    return f"ready: {cli_path()} + Qwen-Image-2.1 Q8_0 ({gpu})"
