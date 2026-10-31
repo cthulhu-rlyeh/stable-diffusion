@@ -16,7 +16,7 @@ C:\projects\stable-diffusion\sd.cmd "a red fox in snow" -W 1536 -H 1024 --count 
 C:\projects\stable-diffusion\sd.cmd --status
 ```
 
-Flags: `-n` negative prompt, `-W`/`-H` size, `--steps`, `--cfg`, `-s` seed, `-c` count, `-i` starting image (img2img) with `--strength` 0-1 (default 0.75). Images land in `samples/` and the paths are printed. Add the repo folder to `PATH` to just type `sd`.
+Flags: `-n` negative prompt, `-W`/`-H` size, `--steps`, `--cfg`, `-s` seed, `-c` count, `-i` starting image (img2img) with `--strength` 0-1 (default 0.75), `-r` reference image to edit (prompt says what to change; the rest is kept). Images land in `samples/` and the paths are printed. Add the repo folder to `PATH` to just type `sd`.
 
 ## Local setup
 
@@ -41,5 +41,6 @@ Download into `models/qwen-image-2.1/`:
 - `qwen_image_2.1-Q8_0.gguf` from `leejet/Qwen-Image-2.1-GGUF`
 - `Qwen3VL-8B-Instruct-Q8_0.gguf` from `Qwen/Qwen3-VL-8B-Instruct-GGUF`
 - `qwen_image_2.1_vae_bf16.safetensors` from `Comfy-Org/Qwen-Image-2.1` (`vae/`)
+- `mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf` from `Qwen/Qwen3-VL-8B-Instruct-GGUF` (vision projector; only needed for `-r` / `reference_image` edits)
 
 Qwen-Image-2.1 is released under a non-commercial research license.

@@ -28,6 +28,7 @@ async def generate_image(
     count: int = 1,
     image: str | None = None,
     strength: float = client.DEFAULT_STRENGTH,
+    reference_image: str | None = None,
 ) -> list:
     """Generate image(s) with Qwen-Image-2.1 and save them locally.
 
@@ -46,6 +47,12 @@ async def generate_image(
     strength 0-1 is how far the result may depart from the image (0.3 stays
     close, 0.75 default, 1.0 ignores it). Set width/height to the image's
     aspect ratio to avoid distortion.
+
+    reference_image: absolute local path to EDIT: the prompt states the change
+    ("add a sun and clouds to the sky, keep the house unchanged") and the rest
+    of the image is preserved. Use this rather than `image` when the picture
+    should stay recognisably the same. Not combinable with `image`; strength
+    is ignored.
     """
     if not 1 <= count <= 4:
         raise ValueError("count must be between 1 and 4")
@@ -55,7 +62,7 @@ async def generate_image(
         s = None if seed is None else seed + i
         png, used = await asyncio.to_thread(
             client.generate, prompt, negative_prompt, width, height, steps, cfg_scale, s,
-            image, strength,
+            image, strength, reference_image,
         )
         path = client.save(png, prompt, used)
         lines.append(f"{path} (seed {used})")

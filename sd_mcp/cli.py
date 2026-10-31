@@ -21,6 +21,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-s", "--seed", type=int, default=None, help="omit for random")
     p.add_argument("-c", "--count", type=int, default=1, help="1-4, consecutive seeds")
     p.add_argument("-i", "--image", help="starting image (img2img)")
+    p.add_argument("-r", "--ref", dest="reference_image", help="edit this image following the prompt")
     p.add_argument("--strength", type=float, default=client.DEFAULT_STRENGTH, help="img2img strength 0-1")
     p.add_argument("--status", action="store_true", help="check binary and model files, then exit")
     return p
@@ -41,7 +42,7 @@ def main(argv: list[str] | None = None) -> int:
             seed = None if args.seed is None else args.seed + i
             png, used = client.generate(
                 args.prompt, args.negative, args.width, args.height, args.steps, args.cfg, seed,
-                args.image, args.strength,
+                args.image, args.strength, args.reference_image,
             )
             print(f"{client.save(png, args.prompt, used)} (seed {used})", flush=True)
     except client.SDError as e:

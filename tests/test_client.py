@@ -64,6 +64,20 @@ def test_image_adds_img2img_flags(fake_install, tmp_path):
     assert "-r" not in cmd
 
 
+def test_reference_image_adds_edit_flags(fake_install, tmp_path):
+    img = tmp_path / "in.png"
+    img.write_bytes(PNG)
+    with pytest.raises(client.SDError, match="vision projector"):
+        client.generate("edit", reference_image=str(img))
+    (client.model_dir() / client.VISION_FILE).write_bytes(b"x")
+    client.generate("edit", seed=1, reference_image=str(img))
+    cmd = fake_install.calls[0]
+    assert _arg(cmd, "-r") == str(img) and _arg(cmd, "--llm_vision").endswith(client.VISION_FILE)
+    assert "-i" not in cmd
+    with pytest.raises(client.SDError, match="either"):
+        client.generate("x", image=str(img), reference_image=str(img))
+
+
 def test_no_image_flags_by_default(fake_install):
     client.generate("a fox", seed=1)
     assert "-i" not in fake_install.calls[0] and "--strength" not in fake_install.calls[0]

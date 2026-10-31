@@ -26,6 +26,8 @@ THUMB_MAX_SIDE = 384
 DIFFUSION_FILE = "qwen_image_2.1-Q8_0.gguf"
 LLM_FILE = "Qwen3VL-8B-Instruct-Q8_0.gguf"
 VAE_FILE = "qwen_image_2.1_vae_bf16.safetensors"
+# Qwen3-VL vision projector; lets the model see a reference image for edits.
+VISION_FILE = "mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf"
 
 MIN_SIZE, MAX_SIZE, SIZE_MULTIPLE = 256, 2048, 32
 DEFAULT_SIZE, DEFAULT_STEPS, DEFAULT_CFG = 1024, 30, 6.0
@@ -74,6 +76,7 @@ def build_command(
     out_path: Path,
     image: str | None = None,
     strength: float = DEFAULT_STRENGTH,
+    reference_image: str | None = None,
 ) -> list[str]:
     md = model_dir()
     cmd = [
@@ -95,6 +98,8 @@ def build_command(
         cmd += ["-n", negative_prompt]
     if image:
         cmd += ["-i", image, "--strength", str(strength)]
+    if reference_image:
+        cmd += ["-r", reference_image, "--llm_vision", str(md / VISION_FILE)]
     return cmd
 
 
@@ -120,11 +125,14 @@ def generate(
     seed: int | None = None,
     image: str | None = None,
     strength: float = DEFAULT_STRENGTH,
+    reference_image: str | None = None,
 ) -> tuple[bytes, int]:
     """Render one image. Returns (png_bytes, seed_used).
 
     image: optional starting image (img2img); `strength` is how far the result may depart
     from it (0 keeps it, 1 ignores it).
+    reference_image: instruction-style edit of that image (the prompt says what to change,
+    the rest is preserved). Cannot be combined with `image`.
     """
     if not prompt.strip():
         raise SDError("prompt is empty")
@@ -134,12 +142,17 @@ def generate(
         raise SDError(f"cfg_scale={cfg_scale}: must be between 0 and 20")
     if not 0 <= strength <= 1:
         raise SDError(f"strength={strength}: must be between 0 and 1")
-    if image and not Path(image).is_file():
-        raise SDError(f"image: no such file: {image}")
+    if image and reference_image:
+        raise SDError("use either image (img2img) or reference_image (edit), not both")
+    for name, path in (("image", image), ("reference_image", reference_image)):
+        if path and not Path(path).is_file():
+            raise SDError(f"{name}: no such file: {path}")
     validate_size(width, height)
     missing = missing_files()
     if missing:
         raise SDError("missing files: " + ", ".join(str(p) for p in missing))
+    if reference_image and not (model_dir() / VISION_FILE).is_file():
+        raise SDError(f"reference_image needs the vision projector {model_dir() / VISION_FILE} (see README)")
     if seed is None:
         seed = random.randrange(2**31)
 
@@ -147,7 +160,7 @@ def generate(
         out_path = Path(tmp) / "out.png"
         cmd = build_command(
             prompt, negative_prompt, width, height, steps, cfg_scale, seed, out_path,
-            image, strength,
+            image, strength, reference_image,
         )
         with _run_lock:
             try:

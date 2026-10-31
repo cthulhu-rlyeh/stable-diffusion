@@ -18,7 +18,7 @@ def fake_generate(monkeypatch, tmp_path):
 
 def test_cli_passes_same_args_as_mcp_path(fake_generate, capsys):
     assert cli.main(["a fox", "-n", "blurry", "-W", "1536", "-H", "1024", "--steps", "20", "--cfg", "5", "-s", "7"]) == 0
-    assert fake_generate == [("a fox", "blurry", 1536, 1024, 20, 5.0, 7, None, client.DEFAULT_STRENGTH)]
+    assert fake_generate == [("a fox", "blurry", 1536, 1024, 20, 5.0, 7, None, client.DEFAULT_STRENGTH, None)]
     assert "(seed 7)" in capsys.readouterr().out
 
 
