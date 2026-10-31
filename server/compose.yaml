@@ -1,0 +1,15 @@
+services:
+  sd:
+    build: .
+    image: sd-cpp:local
+    container_name: sd
+    restart: unless-stopped
+    ports:
+      - "7860:7860"
+    volumes:
+      - ./models:/models:ro
+      - ./outputs:/outputs
+    # Set MODEL to a file in ./models once downloaded, e.g. /models/sd-turbo.safetensors
+    command: ["sd-server", "-m", "${MODEL:-/models/model.safetensors}", "--listen-ip", "0.0.0.0", "--listen-port", "7860", "-t", "8", "--steps", "4", "--cfg-scale", "1.0"]
+    mem_limit: 14g
+    cpus: 8

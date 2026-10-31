@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "stable-diffusion": {
+      "command": ".venv/Scripts/python.exe",
+      "args": ["-m", "sd_mcp.server"],
+      "env": { "SD_URL": "http://192.168.4.29:7860" }
+    }
+  }
+}
