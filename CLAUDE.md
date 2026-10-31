@@ -18,7 +18,7 @@ Purpose of this repo: **set up and maintain** (1) the self-hosted Stable Diffusi
 - Container `sd`, image `sd-cpp:local`, built from source (stable-diffusion.cpp master) by `server/Dockerfile`. Runs `sd-server` on port 7860, no auth (LAN only). Capped at 14 GB RAM / 8 CPUs.
 - Model: `/srv/sd/models/sd_turbo-f16-q8_0.gguf` (from `Green-Sky/SD-Turbo-GGUF` on Hugging Face), selected by `MODEL` in `/srv/sd/.env`.
 - Server-side defaults in `compose.yaml`: `--steps 4 --cfg-scale 1.0`. These matter: the sd-server defaults (20 steps, CFG 7) take ~4 min/image vs ~35-45 s. A 512x512 image takes ~30-45 s; requests are processed one at a time.
-- Docker's data root was moved to `/mnt/srv/docker` (`/etc/docker/daemon.json`). The old `/var/lib/docker` copy (~11 GB) may still exist on the root volume; delete it only with the user's OK.
+- Docker's data root was moved to `/mnt/srv/docker` (`/etc/docker/daemon.json`). The old `/var/lib/docker` was deleted afterwards (2026-10-31), so the root volume is no longer holding Docker data.
 - The host's older containers (`client-*`, `your_majesty-*`, `watchtower`) were deliberately stopped for good with restart policy `no`. Do not restart them. Their data was kept, not deleted.
 
 ## API quirks (verified empirically)
