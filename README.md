@@ -16,7 +16,7 @@ C:\projects\stable-diffusion\sd.cmd "a red fox in snow" -W 1536 -H 1024 --count 
 C:\projects\stable-diffusion\sd.cmd --status
 ```
 
-Flags: `-n` negative prompt, `-W`/`-H` size, `--steps`, `--cfg`, `-s` seed, `-c` count. Images land in `samples/` and the paths are printed. Add the repo folder to `PATH` to just type `sd`.
+Flags: `-n` negative prompt, `-W`/`-H` size, `--steps`, `--cfg`, `-s` seed, `-c` count, `-i` starting image (img2img) with `--strength` 0-1 (default 0.75). Images land in `samples/` and the paths are printed. Add the repo folder to `PATH` to just type `sd`.
 
 ## Local setup
 

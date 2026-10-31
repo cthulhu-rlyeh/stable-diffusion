@@ -29,6 +29,7 @@ VAE_FILE = "qwen_image_2.1_vae_bf16.safetensors"
 
 MIN_SIZE, MAX_SIZE, SIZE_MULTIPLE = 256, 2048, 32
 DEFAULT_SIZE, DEFAULT_STEPS, DEFAULT_CFG = 1024, 30, 6.0
+DEFAULT_STRENGTH = 0.75
 
 # The GPU can only run one job; serialize requests instead of letting them fight over VRAM.
 _run_lock = threading.Lock()
@@ -71,6 +72,8 @@ def build_command(
     cfg_scale: float,
     seed: int,
     out_path: Path,
+    image: str | None = None,
+    strength: float = DEFAULT_STRENGTH,
 ) -> list[str]:
     md = model_dir()
     cmd = [
@@ -90,6 +93,8 @@ def build_command(
     ]
     if negative_prompt:
         cmd += ["-n", negative_prompt]
+    if image:
+        cmd += ["-i", image, "--strength", str(strength)]
     return cmd
 
 
@@ -113,14 +118,24 @@ def generate(
     steps: int = DEFAULT_STEPS,
     cfg_scale: float = DEFAULT_CFG,
     seed: int | None = None,
+    image: str | None = None,
+    strength: float = DEFAULT_STRENGTH,
 ) -> tuple[bytes, int]:
-    """Render one image. Returns (png_bytes, seed_used)."""
+    """Render one image. Returns (png_bytes, seed_used).
+
+    image: optional starting image (img2img); `strength` is how far the result may depart
+    from it (0 keeps it, 1 ignores it).
+    """
     if not prompt.strip():
         raise SDError("prompt is empty")
     if not 1 <= steps <= 100:
         raise SDError(f"steps={steps}: must be between 1 and 100")
     if not 0 <= cfg_scale <= 20:
         raise SDError(f"cfg_scale={cfg_scale}: must be between 0 and 20")
+    if not 0 <= strength <= 1:
+        raise SDError(f"strength={strength}: must be between 0 and 1")
+    if image and not Path(image).is_file():
+        raise SDError(f"image: no such file: {image}")
     validate_size(width, height)
     missing = missing_files()
     if missing:
@@ -130,7 +145,10 @@ def generate(
 
     with tempfile.TemporaryDirectory(prefix="sd_") as tmp:
         out_path = Path(tmp) / "out.png"
-        cmd = build_command(prompt, negative_prompt, width, height, steps, cfg_scale, seed, out_path)
+        cmd = build_command(
+            prompt, negative_prompt, width, height, steps, cfg_scale, seed, out_path,
+            image, strength,
+        )
         with _run_lock:
             try:
                 proc = subprocess.run(

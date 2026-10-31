@@ -9,7 +9,7 @@ def fake_generate(monkeypatch, tmp_path):
 
     def gen(*args):
         calls.append(args)
-        return b"png", args[-1] if args[-1] is not None else 99
+        return b"png", args[6] if args[6] is not None else 99
 
     monkeypatch.setattr(client, "generate", gen)
     monkeypatch.setenv("SD_OUTPUT_DIR", str(tmp_path))
@@ -18,7 +18,7 @@ def fake_generate(monkeypatch, tmp_path):
 
 def test_cli_passes_same_args_as_mcp_path(fake_generate, capsys):
     assert cli.main(["a fox", "-n", "blurry", "-W", "1536", "-H", "1024", "--steps", "20", "--cfg", "5", "-s", "7"]) == 0
-    assert fake_generate == [("a fox", "blurry", 1536, 1024, 20, 5.0, 7)]
+    assert fake_generate == [("a fox", "blurry", 1536, 1024, 20, 5.0, 7, None, client.DEFAULT_STRENGTH)]
     assert "(seed 7)" in capsys.readouterr().out
 
 
@@ -29,7 +29,7 @@ def test_cli_defaults_come_from_client(fake_generate):
 
 def test_cli_count_uses_consecutive_seeds(fake_generate):
     cli.main(["a fox", "-s", "10", "-c", "3"])
-    assert [c[-1] for c in fake_generate] == [10, 11, 12]
+    assert [c[6] for c in fake_generate] == [10, 11, 12]
 
 
 def test_cli_reports_errors_with_exit_1(monkeypatch, capsys):

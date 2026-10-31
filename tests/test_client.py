@@ -55,6 +55,29 @@ def test_no_negative_flag_when_empty(fake_install):
     assert "-n" not in fake_install.calls[0]
 
 
+def test_image_adds_img2img_flags(fake_install, tmp_path):
+    img = tmp_path / "in.png"
+    img.write_bytes(PNG)
+    client.generate("a fox", seed=1, image=str(img), strength=0.4)
+    cmd = fake_install.calls[0]
+    assert _arg(cmd, "-i") == str(img) and _arg(cmd, "--strength") == "0.4"
+    assert "-r" not in cmd
+
+
+def test_no_image_flags_by_default(fake_install):
+    client.generate("a fox", seed=1)
+    assert "-i" not in fake_install.calls[0] and "--strength" not in fake_install.calls[0]
+
+
+def test_image_input_validation(fake_install, tmp_path):
+    img = tmp_path / "in.png"
+    img.write_bytes(PNG)
+    with pytest.raises(client.SDError, match="no such file"):
+        client.generate("x", image=str(tmp_path / "nope.png"))
+    with pytest.raises(client.SDError, match="strength"):
+        client.generate("x", image=str(img), strength=1.5)
+
+
 def test_random_seed_is_reported(fake_install):
     _, seed = client.generate("a fox")
     assert _arg(fake_install.calls[0], "-s") == str(seed)
