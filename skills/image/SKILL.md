@@ -27,7 +27,7 @@ If the user passes `/image <text>`, treat the text as the request and write a go
 - **Larger image:** set width/height (multiples of 32, 256-2048). With Lightning, 1024x1024 costs only ~5 s more than 512.
 - **Meme / casual phone-photo look:** `loras=["qwen21-lightning-4step", "lbxstyle-qwen-image-2.1-step-1890:0.8"]` and start the prompt with `lbxstyle.` A custom `loras` list replaces the default, so keep Lightning in it.
 - **No LoRA / classic quality mode:** `loras=[]` gives 20 steps, CFG 6.
-- **Other LoRAs:** call `list_loras` first; it returns `loras/CATALOG.md` with per-LoRA settings, triggers and test notes. Do not stack the 8-step LoRA with other LoRAs (garbage output tested).
+- **Other LoRAs:** call `list_loras` first; it returns `loras/CATALOG.md` with per-LoRA settings, triggers and test notes. Lightning stacks fine with the phone, Fusal, Consistency and Omni LoRAs.
 - **Edit an existing image** (keep it recognisable): `reference_image=<absolute path>` (or a list of up to 4; prompt says "image 1", "image 2"); the prompt states the change only. Never reuse the source image's seed.
 - **Restyle / loosely inspired by an image (img2img):** `image=<absolute path>`, `strength` 0.3 stays close, 0.75 default, 1.0 ignores it; match width/height to the image's aspect ratio. Weak at large mood changes; prefer edit mode for those.
 - Paths must be absolute.
