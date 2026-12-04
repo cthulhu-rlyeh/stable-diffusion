@@ -18,6 +18,14 @@ C:\projects\stable-diffusion\sd.cmd --status
 
 Flags: `-n` negative prompt, `-W`/`-H` size, `--steps`, `--cfg`, `-s` seed, `-c` count, `-i` starting image (img2img) with `--strength` 0-1 (default 0.75), `-r` reference image to edit (prompt says what to change; the rest is kept). Images land in `samples/` and the paths are printed. Add the repo folder to `PATH` to just type `sd`.
 
+## LoRAs
+
+Put LoRA files in `loras/` (gitignored; override with `SD_LORA_DIR`). Select them with `generate_image(loras=["name:0.8"])` or `sd "prompt" -l name:0.8` (repeatable), and list them with the `list_loras` tool or `sd --list-loras`. The output reports how many LoRA tensors `sd-cli` applied.
+
+## Background jobs
+
+The MCP `generate_image` tool queues a job and returns at once; `get_result` (check no sooner than 5 minutes later) returns status, the log tail or the images. State and logs are in `samples/jobs/`. `cancel_job` stops a queued or running job. A job is lost if the server stops. An edit that asks for the source image's own seed gets a different one, since reusing it degrades the output. The `sd` command still runs in the foreground.
+
 ## Local setup
 
 ```bash

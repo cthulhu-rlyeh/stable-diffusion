@@ -30,6 +30,20 @@ def fake_install(tmp_path, monkeypatch):
         return subprocess.CompletedProcess(cmd, 0, "", "")
 
     monkeypatch.setattr(client.subprocess, "run", fake_run)
+
+    class FakePopen:
+        def __init__(self, cmd, stdout=None, **kwargs):
+            done = fake_run(cmd)
+            stdout.write(done.stderr.encode())
+            self.code = done.returncode
+
+        def wait(self, timeout=None):
+            return self.code
+
+        def kill(self):
+            self.code = -9
+
+    monkeypatch.setattr(client.subprocess, "Popen", FakePopen)
     fake_run.calls = calls
     return fake_run
 
@@ -153,3 +167,42 @@ def test_thumbnail_is_small_jpeg():
     assert max(im.size) == client.THUMB_MAX_SIDE
     assert im.size == (384, 192)
     assert len(thumb) < 100_000 < len(big)
+
+
+def test_loras_listed_and_applied(fake_install, tmp_path, monkeypatch):
+    d = tmp_path / "loras"
+    d.mkdir()
+    for n in ("pixel.safetensors", "ink.v2.safetensors", "notes.txt"):
+        (d / n).write_bytes(b"x")
+    monkeypatch.setenv("SD_LORA_DIR", str(d))
+    assert client.list_loras() == ["ink.v2", "pixel"]
+    client.generate("a fox", seed=1, loras=["pixel:0.8", "ink.v2.safetensors"])
+    cmd = fake_install.calls[0]
+    assert _arg(cmd, "-p") == "a fox<lora:pixel:0.8><lora:ink.v2:1>"
+    assert _arg(cmd, "--lora-model-dir") == str(d)
+
+
+@pytest.mark.parametrize("specs", [["nope"], ["pixel:abc"], ["pixel:9"], ["pixel:nan"], ["pixel", "pixel:0.5"]])
+def test_bad_loras_rejected(fake_install, tmp_path, monkeypatch, specs):
+    (tmp_path / "pixel.safetensors").write_bytes(b"x")
+    monkeypatch.setenv("SD_LORA_DIR", str(tmp_path))
+    with pytest.raises(client.SDError):
+        client.generate("a fox", loras=specs)
+    assert fake_install.calls == []
+
+
+def test_no_lora_flags_by_default_and_manual_tags_rejected(fake_install):
+    client.generate("a fox", seed=1)
+    assert "--lora-model-dir" not in fake_install.calls[0]
+    with pytest.raises(client.SDError, match="loras option"):
+        client.generate("a fox <lora:x:1>")
+
+
+def test_lora_report_picks_tensor_counts():
+    log = "loading\r[WARN ] Only (3 / 4) LoRA tensors have been applied, lora_file_path = x\nsampling"
+    assert client.lora_report(log) == ["[WARN ] Only (3 / 4) LoRA tensors have been applied, lora_file_path = x"]
+
+
+@pytest.mark.parametrize("seed,count,expected", [(1234, 1, 1235), (1232, 4, 1235), (99, 1, 99), (None, 1, None)])
+def test_safe_seed_avoids_source_seed(seed, count, expected):
+    assert client.safe_seed(seed, count, "x/20261204-022230_s1234_a-fox.png", None) == expected

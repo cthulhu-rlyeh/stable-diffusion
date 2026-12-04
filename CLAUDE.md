@@ -20,6 +20,12 @@ Purpose of this repo: **set up and maintain** the local MCP server/tooling that 
 - Image input: `generate_image(image=<path>, strength=0.75)` is plain img2img (`sd-cli -i --strength`), prompt + starting image; no extra weights needed. Instruction-style edit: `generate_image(reference_image=<path>)` (`sd-cli -r`, "EDIT mode"), prompt says what to change and the rest is preserved. Needs the Qwen3-VL vision projector `mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf` in `models/` (passed as `--llm_vision`; ~45 s at 512x512, 20 steps). `image` and `reference_image` are mutually exclusive.
 - Sizes must be multiples of 32 (256-2048). Defaults: 30 steps, cfg 6.0, euler sampler.
 
+- LoRAs live in `loras/`; `client.parse_loras` validates `name[:weight]`, and `build_command` adds `<lora:name:weight>` prompt tags plus `--lora-model-dir`.
+
+- MCP generation is asynchronous (`sd_mcp/jobs.py`): `generate_image` returns a job id; wait at least 5 minutes before `get_result`.
+
+- `loras/CATALOG.md` holds per-LoRA settings and test notes (max 10 LoRAs); update it whenever a LoRA is added or tested. `list_loras` returns it.
+
 ## Gotchas
 
 - **CUDA runtime DLLs are required.** The sd.cpp CUDA zip alone does not include them and this PC has no CUDA toolkit. Without `cudart-sd-bin-win-cu12-x64.zip` unpacked into `bin/`, `ggml-cuda.dll` silently fails to load and sd-cli runs on the CPU at ~270 s per step. Confirm the GPU is in use by looking for `loaded CUDA backend` and `ggml_cuda_init: found 1 CUDA devices` in the output.

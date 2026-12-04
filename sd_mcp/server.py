@@ -1,17 +1,18 @@
 """MCP server exposing the local stable-diffusion.cpp CLI as chat tools."""
 
 import asyncio
+from pathlib import Path
 
 from mcp.server.mcpserver import Image, MCPServer
 
-from . import client
+from . import client, jobs
 
 mcp = MCPServer(
     "stable-diffusion",
     instructions=(
-        "Generates images locally with Qwen-Image-2.1 on the RTX 5070 Ti, one-shot per call "
-        "(the model loads, renders and exits). A 1024x1024 image at 30 steps takes about "
-        "90 seconds; larger sizes take longer. Generate one at a time."
+        "Generates images locally with Qwen-Image-2.1 on the RTX 5070 Ti. Renders are slow, so "
+        "generate_image only queues a background job and returns at once. Do not poll: call "
+        "get_result no sooner than 5 minutes later. Jobs run one at a time."
     ),
 )
 
@@ -29,11 +30,12 @@ async def generate_image(
     image: str | None = None,
     strength: float = client.DEFAULT_STRENGTH,
     reference_image: str | None = None,
-) -> list:
-    """Generate image(s) with Qwen-Image-2.1 and save them locally.
+    loras: list[str] | None = None,
+) -> str:
+    """Start generating image(s) with Qwen-Image-2.1 in the background.
 
-    Returns the saved full-size file path(s) plus a small JPEG thumbnail of each
-    (the full PNG is too large to return inline).
+    Returns immediately with a job id and log path, NOT the image. Generation
+    takes several minutes: call get_result no sooner than 5 minutes later.
 
     width/height: multiples of 32, 256-2048 (1024x1024 is the sweet spot; larger
     is slower and uses more VRAM). steps: 20-40 is typical. cfg_scale: prompt
@@ -53,21 +55,53 @@ async def generate_image(
     of the image is preserved. Use this rather than `image` when the picture
     should stay recognisably the same. Not combinable with `image`; strength
     is ignored.
+
+    loras: optional LoRAs to apply, each "name" or "name:weight" (default
+    weight 1.0, range -2 to 2). Call list_loras for the names. Many LoRAs need
+    a trigger word in the prompt. The result includes how many LoRA tensors
+    sd-cli applied; a partial count means the LoRA is not fully compatible.
     """
-    if not 1 <= count <= 4:
-        raise ValueError("count must be between 1 and 4")
-    results: list = []
-    lines = []
-    for i in range(count):
-        s = None if seed is None else seed + i
-        png, used = await asyncio.to_thread(
-            client.generate, prompt, negative_prompt, width, height, steps, cfg_scale, s,
-            image, strength, reference_image,
-        )
-        path = client.save(png, prompt, used)
-        lines.append(f"{path} (seed {used})")
-        results.append(Image(data=client.thumbnail(png), format="jpeg"))
-    return ["\n".join(lines), *results]
+    request = dict(
+        prompt=prompt, negative_prompt=negative_prompt, width=width, height=height,
+        steps=steps, cfg_scale=cfg_scale, seed=seed, image=image, strength=strength,
+        reference_image=reference_image, loras=loras,
+    )
+    return jobs.describe(jobs.submit(request, count))
+
+
+@mcp.tool()
+async def get_result(job_id: str | None = None) -> list:
+    """Status of a generate_image job (the newest if job_id is omitted).
+
+    While queued or running it returns the end of the log; wait at least 5
+    minutes before asking again. When done it returns the saved path(s) and a
+    small JPEG thumbnail of each.
+    """
+    job = await asyncio.to_thread(jobs.get, job_id)
+    results: list = [jobs.describe(job)]
+    for item in job["images"]:
+        path = Path(item["path"])
+        if job["status"] == "done" and path.is_file():
+            results.append(Image(data=client.thumbnail(path.read_bytes()), format="jpeg"))
+    return results
+
+
+@mcp.tool()
+async def cancel_job(job_id: str) -> str:
+    """Stop a queued or running generate_image job and kill its render."""
+    return jobs.describe(await asyncio.to_thread(jobs.cancel, job_id))
+
+
+@mcp.tool()
+async def list_loras() -> str:
+    """List the LoRAs available to generate_image, with the catalog of settings,
+    trigger words and test notes. Read it before choosing a LoRA."""
+    names = client.list_loras()
+    listing = "\n".join(names) if names else f"no LoRAs in {client.lora_dir()}"
+    catalog = client.lora_dir() / "CATALOG.md"
+    if catalog.is_file():
+        listing += f"\n\n{catalog}\n{catalog.read_text(encoding='utf-8')}"
+    return listing
 
 
 @mcp.tool()
