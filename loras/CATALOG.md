@@ -59,11 +59,3 @@ Rules for keeping the sources trustworthy: every LoRA in `loras/` must have a ro
 | Multiple angles v2 | https://huggingface.co/akhaliq/Qwen-Image-2.1-Multiple-Angles-LoRA (`checkpoints_v2/...v2_000001500.safetensors`) |
 | Next scene | https://huggingface.co/akhaliq/Qwen-Image-2.1-Next-Scene-LoRA (`next_scene_step2500.safetensors`) |
 | ChatR Omni v0.1 | https://huggingface.co/chatrlabs/Qwen-Image-2.1-Uncensored-Omni-LoRA-v0.1 (`chatrlabs-omni-lora-v0.1-bf16.safetensors`) |
-
-## Candidates and gaps
-
-- Cinematic Painterly (Civitai 2967890, trigger `cine1p`, ~80 MB): not downloaded.
-- Opulent Darkness (trigger `OpulentDarkness`, ~150 MB): download page not found yet.
-- Foreground extract (`trmz/qwen-image-2.1-fg-extract-lora`): on hold; needs two input images, which the tool cannot pass, and has little track record.
-- Pixel art: nothing trusted for Qwen-Image-2.1 yet.
-- Removed 2026-12-04: the Comfy-Org 8-step speed LoRA (`p_q_image_2.1_8_steps_v0.1_comfyui_bf16`, 336 MB, https://huggingface.co/Comfy-Org/Qwen-Image-2.1/tree/main/loras). It was 45 s vs 62 s at 768x768 but superseded by Lightning, and stacking it with the phone LoRA gave garbage. Do not re-add it alongside Lightning.
