@@ -29,7 +29,7 @@ Purpose of this repo: **set up and maintain** the local MCP server/tooling that 
 
 - Before every new job, `sd_mcp/cleanup.py` moves images in `samples/` older than 7 days, plus their finished job `.json`/`.log`, to the Windows Recycle Bin (recoverable). Failures never block a render. `clean_samples(dry_run=True)` previews it.
 
-- `loras/CATALOG.md` holds per-LoRA settings and test notes (max 10 LoRAs); update it whenever a LoRA is added or tested. `list_loras` returns it.
+- `loras/CATALOG.md` holds per-LoRA settings and test notes (max 10 LoRAs); update it whenever a LoRA is added or tested. `list_loras` returns it. The catalog also has a "Sources" table (URL + original file name for every LoRA; keep it complete) and a "Check back for updates" note with a last-checked date: when the user asks about updates, or the date is several months old, re-check the sources for newer versions.
 
 ## Gotchas
 
