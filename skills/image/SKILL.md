@@ -19,7 +19,8 @@ If the user passes `/image <text>`, treat the text as the request and write a go
 2. Call `generate_image` (returns a job id immediately; jobs run one at a time).
 3. Call `get_result` after 1 minute, then once a minute until done. Do not poll faster. For several images queue them all, then check.
 4. Show the result and give the saved path (under `samples/`). Report the seed so it can be reproduced. Images older than 7 days are recycled automatically.
-5. Variations: `count` (1-4, consecutive seeds) gives similar framing, so change the prompt wording for real variety.
+5. **Check the result against the request.** Renders are cheap (~40 s), so look at the returned image and compare it with what the user actually asked for: every subject present, the action or spatial relationship right (e.g. "riding", "holding", "on top of"), requested text spelled correctly, style and mood as intended. Say plainly in one or two sentences what matched and what missed. If something is off, **offer a revised prompt** (show it, with what you changed and why) and ask whether to run it; do not silently re-render, and do not change size/steps/LoRAs to fix it. If it matches, just present it. Typical misses at 4 steps are spatial relations (subjects standing side by side instead of one on the other), counts, and long text; fix by stating the relationship explicitly ("the pony sits on top of the elephant's back, its hooves on the elephant's shoulders"), simplifying the prompt, or reordering so the key action comes first. Same-seed re-runs with a new prompt are fine when comparing, but default to a random seed.
+6. Variations: `count` (1-4, consecutive seeds) gives similar framing, so change the prompt wording for real variety.
 
 ## When the user asks for something specific
 
