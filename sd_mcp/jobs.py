@@ -36,7 +36,14 @@ def _write(job: dict) -> None:
     path = jobs_dir() / f"{job['id']}.json"
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(job, indent=2), encoding="utf-8")
-    os.replace(tmp, path)
+    for attempt in range(50):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:  # Windows: a reader has the file open right now
+            if attempt == 49:
+                raise
+            time.sleep(0.02)
 
 
 def submit(request: dict, count: int = 1) -> dict:
