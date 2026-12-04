@@ -10,9 +10,11 @@ from . import cleanup, client, jobs
 mcp = MCPServer(
     "stable-diffusion",
     instructions=(
-        "Generates images locally with Qwen-Image-2.1 on the RTX 5070 Ti. Renders are slow, so "
-        "generate_image only queues a background job and returns at once. Do not poll: call "
-        "get_result no sooner than 5 minutes later. Jobs run one at a time."
+        "Generates images locally with Qwen-Image-2.1 on the RTX 5070 Ti. The generate_image "
+        "defaults (size, steps, CFG, Lightning LoRA, random seed) are tuned: do not override them "
+        "unless the user explicitly asks. Renders are slow, so "
+        "generate_image only queues a background job and returns at once. Call get_result "
+        "after 1 minute, then once a minute until done. Jobs run one at a time."
     ),
 )
 
@@ -23,8 +25,8 @@ async def generate_image(
     negative_prompt: str = "",
     width: int = client.DEFAULT_SIZE,
     height: int = client.DEFAULT_SIZE,
-    steps: int = client.DEFAULT_STEPS,
-    cfg_scale: float = client.DEFAULT_CFG,
+    steps: int | None = None,
+    cfg_scale: float | None = None,
     seed: int | None = None,
     count: int = 1,
     image: str | None = None,
@@ -35,12 +37,19 @@ async def generate_image(
     """Start generating image(s) with Qwen-Image-2.1 in the background.
 
     Returns immediately with a job id and log path, NOT the image. Generation
-    takes several minutes: call get_result no sooner than 5 minutes later.
+    often takes a minute or more: call get_result after 1 minute, then once a
+    minute until the job is done.
+
+    USE THE DEFAULTS: leave width, height, steps, cfg_scale and loras unset unless
+    the user explicitly asks for something different. The defaults were tuned for
+    speed/quality: 512x512 with the Lightning 4-step LoRA (4 steps, CFG 1, ~40 s).
+    Do not raise size or steps "for quality" on your own.
 
     width/height: multiples of 32, 256-2048. Default is 512x512 (fast, low VRAM);
-    pass 1024 or more only when a larger image is wanted (slower, more VRAM).
-    steps: default 20; 20-40 is typical. cfg_scale: prompt
-    adherence, around 4-7. Natural-language, detailed prompts work best, and the
+    pass 1024 or more only when the user asks for a larger image.
+    steps/cfg_scale: omitted = 4 steps, CFG 1 with the default Lightning LoRA
+    (or 20 steps, CFG 6 when loras=[] or Lightning is not listed). Natural-language,
+    detailed prompts work best, and the
     model renders text in images well. seed: omit for random; the seed used is
     reported so results can be reproduced. count: 1-4 images, generated
     sequentially with consecutive seeds.
@@ -59,11 +68,16 @@ async def generate_image(
     picture should stay recognisably the same. Not combinable with `image`; strength
     is ignored.
 
-    loras: optional LoRAs to apply, each "name" or "name:weight" (default
-    weight 1.0, range -2 to 2). Call list_loras for the names. Many LoRAs need
+    loras: omit to get the default (Lightning 4-step). Pass [] for no LoRA. A custom
+    list REPLACES the default, so include "qwen21-lightning-4step" in it to keep the
+    fast mode; for a casual phone-photo / meme look use
+    ["qwen21-lightning-4step", "lbxstyle-qwen-image-2.1-step-1890:0.8"] with the
+    trigger word `lbxstyle` at the start of the prompt (tested: good). Each entry is "name" or
+    "name:weight" (default weight 1.0, range -2 to 2). Call list_loras for the names. Many LoRAs need
     a trigger word in the prompt. The result includes how many LoRA tensors
     sd-cli applied; a partial count means the LoRA is not fully compatible.
     """
+    steps, cfg_scale, loras = client.apply_defaults(steps, cfg_scale, loras)
     request = dict(
         prompt=prompt, negative_prompt=negative_prompt, width=width, height=height,
         steps=steps, cfg_scale=cfg_scale, seed=seed, image=image, strength=strength,
@@ -76,8 +90,8 @@ async def generate_image(
 async def get_result(job_id: str | None = None) -> list:
     """Status of a generate_image job (the newest if job_id is omitted).
 
-    While queued or running it returns the end of the log; wait at least 5
-    minutes before asking again. When done it returns the saved path(s) and a
+    While queued or running it returns the end of the log; wait 1 minute
+    before asking again. When done it returns the saved path(s) and a
     small JPEG thumbnail of each.
     """
     job = await asyncio.to_thread(jobs.get, job_id)

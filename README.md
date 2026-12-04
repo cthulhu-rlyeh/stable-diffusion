@@ -24,7 +24,7 @@ Put LoRA files in `loras/` (gitignored; override with `SD_LORA_DIR`). Select the
 
 ## Background jobs
 
-The MCP `generate_image` tool queues a job and returns at once; `get_result` (check no sooner than 5 minutes later) returns status, the log tail or the images. State and logs are in `samples/jobs/`. `cancel_job` stops a queued or running job. A job is lost if the server stops. Before each new job, images and finished job files older than 7 days are moved to the Recycle Bin (`clean_samples` tool; `dry_run` previews). An edit that asks for the source image's own seed gets a different one, since reusing it degrades the output. The `sd` command still runs in the foreground.
+The MCP `generate_image` tool queues a job and returns at once; `get_result` (check after 1 minute, then once a minute) returns status, the log tail or the images. State and logs are in `samples/jobs/`. `cancel_job` stops a queued or running job. A job is lost if the server stops. Before each new job, images and finished job files older than 7 days are moved to the Recycle Bin (`clean_samples` tool; `dry_run` previews). An edit that asks for the source image's own seed gets a different one, since reusing it degrades the output. The `sd` command still runs in the foreground.
 
 ## Local setup
 

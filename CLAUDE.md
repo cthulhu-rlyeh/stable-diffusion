@@ -18,11 +18,13 @@ Purpose of this repo: **set up and maintain** the local MCP server/tooling that 
 - `--offload-to-cpu` is always passed: weights live in RAM and are moved to the GPU as needed. The log's "VRAM 0.00MB" line at load time is expected, not a sign of CPU fallback.
 - Measured: 1024x1024, 30 steps, cfg 6.0 takes ~80 s (about 12 s model load, ~65 s sampling, ~8 s VAE decode).
 - Image input: `generate_image(image=<path>, strength=0.75)` is plain img2img (`sd-cli -i --strength`), prompt + starting image; no extra weights needed. Instruction-style edit: `generate_image(reference_image=<path>)` (`sd-cli -r`, "EDIT mode"), prompt says what to change and the rest is preserved. Needs the Qwen3-VL vision projector `mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf` in `models/` (passed as `--llm_vision`; ~45 s at 512x512, 20 steps). `image` and `reference_image` are mutually exclusive. `reference_image` also takes a list (max 4, one `-r` each, in order); the prompt refers to them as "image 1", "image 2". Paths must be absolute (sd-cli runs from `bin/`).
-- Sizes must be multiples of 32 (256-2048). Defaults: 512x512, 20 steps, cfg 6.0, euler sampler (small by default; pass larger sizes only when asked).
+- Sizes must be multiples of 32 (256-2048). Defaults (tuned 2026-12-04): 512x512, **Lightning 4-step LoRA applied automatically (4 steps, CFG 1, ~40 s)**, random seed, euler sampler. `server.generate_image` leaves steps/cfg/loras as `None` and `client.apply_defaults` fills them: omitted `loras` = Lightning; `loras=[]` = none, then 20 steps / CFG 6; explicit values always win.
+- **Claude must not override these defaults** (size, steps, cfg, loras) unless the user explicitly asks; that defeats the tuning. For a meme / casual phone-photo look the user asked for, use `loras=["qwen21-lightning-4step", "lbxstyle-qwen-image-2.1-step-1890:0.8"]` with `lbxstyle` leading the prompt.
+- Test results behind the defaults: at 512x512 Lightning is ~40 s vs 50-64 s for 20 steps with equal or better quality (meme sign text, watercolor, portrait). Lightning + phone LoRA gave the best casual-photo look at the same speed. Stacking the 8-step LoRA with the phone LoRA produced garbage; do not combine them.
 
 - LoRAs live in `loras/`; `client.parse_loras` validates `name[:weight]`, and `build_command` adds `<lora:name:weight>` prompt tags plus `--lora-model-dir`.
 
-- MCP generation is asynchronous (`sd_mcp/jobs.py`): `generate_image` returns a job id; wait at least 5 minutes before `get_result`.
+- MCP generation is asynchronous (`sd_mcp/jobs.py`): `generate_image` returns a job id; check `get_result` after 1 minute, then once a minute until done.
 
 - Before every new job, `sd_mcp/cleanup.py` moves images in `samples/` older than 7 days, plus their finished job `.json`/`.log`, to the Windows Recycle Bin (recoverable). Failures never block a render. `clean_samples(dry_run=True)` previews it.
 

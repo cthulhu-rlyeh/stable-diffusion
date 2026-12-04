@@ -16,7 +16,7 @@ from pathlib import Path
 
 from . import cleanup, client
 
-CHECK_BACK = "Check back with get_result in 5 minutes at the soonest."
+CHECK_BACK = "Check get_result after 1 minute, then once a minute until the job is done."
 _worker = ThreadPoolExecutor(max_workers=1)
 _live: set[str] = set()
 _cancelled: set[str] = set()

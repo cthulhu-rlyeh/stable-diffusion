@@ -223,3 +223,17 @@ def test_lora_report_picks_tensor_counts():
 @pytest.mark.parametrize("seed,count,expected", [(1234, 1, 1235), (1232, 4, 1235), (99, 1, 99), (None, 1, None)])
 def test_safe_seed_avoids_source_seed(seed, count, expected):
     assert client.safe_seed(seed, count, "x/20261204-022230_s1234_a-fox.png", None) == expected
+
+
+def test_apply_defaults_uses_lightning_when_installed(tmp_path, monkeypatch):
+    (tmp_path / "qwen21-lightning-4step.safetensors").write_bytes(b"x")
+    monkeypatch.setenv("SD_LORA_DIR", str(tmp_path))
+    assert client.apply_defaults(None, None, None) == (4, 1.0, ["qwen21-lightning-4step"])
+    # explicit values win; empty list means no LoRA and the classic 20 steps / CFG 6
+    assert client.apply_defaults(None, None, []) == (20, 6.0, [])
+    assert client.apply_defaults(8, 3.0, None) == (8, 3.0, ["qwen21-lightning-4step"])
+
+
+def test_apply_defaults_without_lightning_file(tmp_path, monkeypatch):
+    monkeypatch.setenv("SD_LORA_DIR", str(tmp_path))
+    assert client.apply_defaults(None, None, None) == (20, 6.0, None)

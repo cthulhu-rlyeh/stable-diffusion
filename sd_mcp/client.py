@@ -37,6 +37,31 @@ DEFAULT_SIZE, DEFAULT_STEPS, DEFAULT_CFG = 512, 20, 6.0
 DEFAULT_STRENGTH = 0.75
 MAX_REFERENCES = 4
 
+# Tuned defaults (2026-12-04 tests): the Lightning 4-step LoRA is ~40 s vs ~50-64 s at 20 steps
+# with equal or better quality. Applied when the caller omits `loras`; pass loras=[] for none.
+DEFAULT_LORAS = ["qwen21-lightning-4step"]
+LIGHTNING = "qwen21-lightning-4step"
+LIGHTNING_STEPS, LIGHTNING_CFG = 4, 1.0
+
+
+def apply_defaults(
+    steps: int | None, cfg_scale: float | None, loras: list[str] | None
+) -> tuple[int, float, list[str] | None]:
+    """Fill in omitted steps/cfg/loras. Explicit values always win.
+
+    Omitted `loras` means the default LoRAs (if installed); an empty list means none.
+    Omitted steps/cfg follow the LoRAs: Lightning -> 4 steps, CFG 1; otherwise 20 steps, CFG 6.
+    """
+    if loras is None:
+        have = _lora_files()
+        loras = [n for n in DEFAULT_LORAS if n in have] or None
+    lightning = any(s.split(":")[0] == LIGHTNING for s in loras or [])
+    if steps is None:
+        steps = LIGHTNING_STEPS if lightning else DEFAULT_STEPS
+    if cfg_scale is None:
+        cfg_scale = LIGHTNING_CFG if lightning else DEFAULT_CFG
+    return steps, cfg_scale, loras
+
 # The GPU can only run one job; serialize requests instead of letting them fight over VRAM.
 _run_lock = threading.Lock()
 
