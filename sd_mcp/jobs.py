@@ -14,7 +14,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import client
+from . import cleanup, client
 
 CHECK_BACK = "Check back with get_result in 5 minutes at the soonest."
 _worker = ThreadPoolExecutor(max_workers=1)
@@ -50,12 +50,18 @@ def submit(request: dict, count: int = 1) -> dict:
     """Validate and queue a request (client.generate keyword arguments). Returns the job."""
     if not 1 <= count <= 4:
         raise client.SDError("count must be between 1 and 4")
+    # Tidy first, but never recycle a source image this request is about to read.
+    tidy = cleanup.clean(keep=[request.get("image"), *client.reference_list(request.get("reference_image"))])
     client.validate_request(**request)
     asked = request.get("seed")
     seed = random.randrange(2**31) if asked is None else asked
-    seed = client.safe_seed(seed, count, request.get("image"), request.get("reference_image"))
+    seed = client.safe_seed(
+        seed, count, request.get("image"), *client.reference_list(request.get("reference_image"))
+    )
     request = {**request, "seed": seed}
     notes = []
+    if not tidy.startswith("samples cleanup: nothing"):
+        notes.append(tidy)
     if asked is not None and seed != asked:
         notes.append(f"seed changed from {asked} to {seed}: it matches the source image's seed")
     job_id = f"{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}"

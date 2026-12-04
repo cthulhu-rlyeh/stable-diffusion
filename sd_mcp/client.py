@@ -33,8 +33,9 @@ VAE_FILE = "qwen_image_2.1_vae_bf16.safetensors"
 VISION_FILE = "mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf"
 
 MIN_SIZE, MAX_SIZE, SIZE_MULTIPLE = 256, 2048, 32
-DEFAULT_SIZE, DEFAULT_STEPS, DEFAULT_CFG = 1024, 30, 6.0
+DEFAULT_SIZE, DEFAULT_STEPS, DEFAULT_CFG = 512, 20, 6.0
 DEFAULT_STRENGTH = 0.75
+MAX_REFERENCES = 4
 
 # The GPU can only run one job; serialize requests instead of letting them fight over VRAM.
 _run_lock = threading.Lock()
@@ -119,6 +120,14 @@ def slug(text: str, limit: int = 40) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:limit] or "image"
 
 
+def reference_list(reference_image: str | list[str] | None) -> list[str]:
+    """One path or several, as a list (empty if none)."""
+    if not reference_image:
+        return []
+    refs = [reference_image] if isinstance(reference_image, str) else list(reference_image)
+    return [r for r in refs if r]
+
+
 def build_command(
     prompt: str,
     negative_prompt: str,
@@ -130,7 +139,7 @@ def build_command(
     out_path: Path,
     image: str | None = None,
     strength: float = DEFAULT_STRENGTH,
-    reference_image: str | None = None,
+    reference_image: str | list[str] | None = None,
     loras: list[tuple[str, float]] | None = None,
 ) -> list[str]:
     md = model_dir()
@@ -155,8 +164,11 @@ def build_command(
         cmd += ["-n", negative_prompt]
     if image:
         cmd += ["-i", image, "--strength", str(strength)]
-    if reference_image:
-        cmd += ["-r", reference_image, "--llm_vision", str(md / VISION_FILE)]
+    refs = reference_list(reference_image)
+    if refs:
+        for ref in refs:
+            cmd += ["-r", ref]
+        cmd += ["--llm_vision", str(md / VISION_FILE)]
     if loras:
         cmd += ["--lora-model-dir", str(lora_dir())]
     return cmd
@@ -184,7 +196,7 @@ def validate_request(
     seed: int | None = None,
     image: str | None = None,
     strength: float = DEFAULT_STRENGTH,
-    reference_image: str | None = None,
+    reference_image: str | list[str] | None = None,
     loras: list[str] | None = None,
 ) -> list[tuple[str, float]]:
     """Raise SDError if the request cannot run; return the parsed LoRAs."""
@@ -196,9 +208,12 @@ def validate_request(
         raise SDError(f"cfg_scale={cfg_scale}: must be between 0 and 20")
     if not 0 <= strength <= 1:
         raise SDError(f"strength={strength}: must be between 0 and 1")
-    if image and reference_image:
+    refs = reference_list(reference_image)
+    if image and refs:
         raise SDError("use either image (img2img) or reference_image (edit), not both")
-    for name, path in (("image", image), ("reference_image", reference_image)):
+    if len(refs) > MAX_REFERENCES:
+        raise SDError(f"reference_image: at most {MAX_REFERENCES} images, got {len(refs)}")
+    for name, path in [("image", image)] + [("reference_image", r) for r in refs]:
         if path and not Path(path).is_file():
             raise SDError(f"{name}: no such file: {path}")
     if "<lora:" in prompt.lower():
@@ -208,7 +223,7 @@ def validate_request(
     missing = missing_files()
     if missing:
         raise SDError("missing files: " + ", ".join(str(p) for p in missing))
-    if reference_image and not (model_dir() / VISION_FILE).is_file():
+    if refs and not (model_dir() / VISION_FILE).is_file():
         raise SDError(f"reference_image needs the vision projector {model_dir() / VISION_FILE} (see README)")
     return selected
 
@@ -270,7 +285,7 @@ def generate(
     seed: int | None = None,
     image: str | None = None,
     strength: float = DEFAULT_STRENGTH,
-    reference_image: str | None = None,
+    reference_image: str | list[str] | None = None,
     loras: list[str] | None = None,
     report: list[str] | None = None,
     log_path: Path | None = None,
@@ -281,7 +296,8 @@ def generate(
     image: optional starting image (img2img); `strength` is how far the result may depart
     from it (0 keeps it, 1 ignores it).
     reference_image: instruction-style edit of that image (the prompt says what to change,
-    the rest is preserved). Cannot be combined with `image`.
+    the rest is preserved); a list passes several references, in order ("image 1", "image 2").
+    Cannot be combined with `image`.
     loras: "name" or "name:weight" entries from the lora folder.
     report: if given, receives sd-cli's lines about applied/skipped LoRA tensors.
     log_path: if given, sd-cli output is written there while it runs.

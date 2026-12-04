@@ -5,7 +5,7 @@ from pathlib import Path
 
 from mcp.server.mcpserver import Image, MCPServer
 
-from . import client, jobs
+from . import cleanup, client, jobs
 
 mcp = MCPServer(
     "stable-diffusion",
@@ -29,7 +29,7 @@ async def generate_image(
     count: int = 1,
     image: str | None = None,
     strength: float = client.DEFAULT_STRENGTH,
-    reference_image: str | None = None,
+    reference_image: str | list[str] | None = None,
     loras: list[str] | None = None,
 ) -> str:
     """Start generating image(s) with Qwen-Image-2.1 in the background.
@@ -37,8 +37,9 @@ async def generate_image(
     Returns immediately with a job id and log path, NOT the image. Generation
     takes several minutes: call get_result no sooner than 5 minutes later.
 
-    width/height: multiples of 32, 256-2048 (1024x1024 is the sweet spot; larger
-    is slower and uses more VRAM). steps: 20-40 is typical. cfg_scale: prompt
+    width/height: multiples of 32, 256-2048. Default is 512x512 (fast, low VRAM);
+    pass 1024 or more only when a larger image is wanted (slower, more VRAM).
+    steps: default 20; 20-40 is typical. cfg_scale: prompt
     adherence, around 4-7. Natural-language, detailed prompts work best, and the
     model renders text in images well. seed: omit for random; the seed used is
     reported so results can be reproduced. count: 1-4 images, generated
@@ -50,10 +51,12 @@ async def generate_image(
     close, 0.75 default, 1.0 ignores it). Set width/height to the image's
     aspect ratio to avoid distortion.
 
-    reference_image: absolute local path to EDIT: the prompt states the change
+    reference_image: absolute local path (or a list of up to 4) to EDIT: the prompt states the change
     ("add a sun and clouds to the sky, keep the house unchanged") and the rest
-    of the image is preserved. Use this rather than `image` when the picture
-    should stay recognisably the same. Not combinable with `image`; strength
+    of the image is preserved. Several paths are passed in order and the prompt can
+    refer to them as "image 1", "image 2" (e.g. "put the person from
+    image 1 in the room of image 2"). Use this rather than `image` when the
+    picture should stay recognisably the same. Not combinable with `image`; strength
     is ignored.
 
     loras: optional LoRAs to apply, each "name" or "name:weight" (default
@@ -102,6 +105,14 @@ async def list_loras() -> str:
     if catalog.is_file():
         listing += f"\n\n{catalog}\n{catalog.read_text(encoding='utf-8')}"
     return listing
+
+
+@mcp.tool()
+async def clean_samples(dry_run: bool = False) -> str:
+    """Move images older than 7 days, and their finished job files and logs, to the
+    Recycle Bin (recoverable until it is emptied). This already runs before every
+    new job; call it to preview with dry_run=True or to run it on demand."""
+    return await asyncio.to_thread(cleanup.clean, dry_run)
 
 
 @mcp.tool()

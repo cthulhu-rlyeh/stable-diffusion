@@ -17,12 +17,14 @@ Purpose of this repo: **set up and maintain** the local MCP server/tooling that 
 - Model: Qwen-Image-2.1, diffusion `Q8_0` GGUF + Qwen3-VL-8B `Q8_0` GGUF text encoder + bf16 VAE, all in `models/qwen-image-2.1/`. Chosen (2026-10-31) as the top open-weights model on the Artificial Analysis arena that fits 16 GB. License is non-commercial.
 - `--offload-to-cpu` is always passed: weights live in RAM and are moved to the GPU as needed. The log's "VRAM 0.00MB" line at load time is expected, not a sign of CPU fallback.
 - Measured: 1024x1024, 30 steps, cfg 6.0 takes ~80 s (about 12 s model load, ~65 s sampling, ~8 s VAE decode).
-- Image input: `generate_image(image=<path>, strength=0.75)` is plain img2img (`sd-cli -i --strength`), prompt + starting image; no extra weights needed. Instruction-style edit: `generate_image(reference_image=<path>)` (`sd-cli -r`, "EDIT mode"), prompt says what to change and the rest is preserved. Needs the Qwen3-VL vision projector `mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf` in `models/` (passed as `--llm_vision`; ~45 s at 512x512, 20 steps). `image` and `reference_image` are mutually exclusive.
-- Sizes must be multiples of 32 (256-2048). Defaults: 30 steps, cfg 6.0, euler sampler.
+- Image input: `generate_image(image=<path>, strength=0.75)` is plain img2img (`sd-cli -i --strength`), prompt + starting image; no extra weights needed. Instruction-style edit: `generate_image(reference_image=<path>)` (`sd-cli -r`, "EDIT mode"), prompt says what to change and the rest is preserved. Needs the Qwen3-VL vision projector `mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf` in `models/` (passed as `--llm_vision`; ~45 s at 512x512, 20 steps). `image` and `reference_image` are mutually exclusive. `reference_image` also takes a list (max 4, one `-r` each, in order); the prompt refers to them as "image 1", "image 2". Paths must be absolute (sd-cli runs from `bin/`).
+- Sizes must be multiples of 32 (256-2048). Defaults: 512x512, 20 steps, cfg 6.0, euler sampler (small by default; pass larger sizes only when asked).
 
 - LoRAs live in `loras/`; `client.parse_loras` validates `name[:weight]`, and `build_command` adds `<lora:name:weight>` prompt tags plus `--lora-model-dir`.
 
 - MCP generation is asynchronous (`sd_mcp/jobs.py`): `generate_image` returns a job id; wait at least 5 minutes before `get_result`.
+
+- Before every new job, `sd_mcp/cleanup.py` moves images in `samples/` older than 7 days, plus their finished job `.json`/`.log`, to the Windows Recycle Bin (recoverable). Failures never block a render. `clean_samples(dry_run=True)` previews it.
 
 - `loras/CATALOG.md` holds per-LoRA settings and test notes (max 10 LoRAs); update it whenever a LoRA is added or tested. `list_loras` returns it.
 

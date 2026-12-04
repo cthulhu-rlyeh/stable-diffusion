@@ -92,6 +92,23 @@ def test_reference_image_adds_edit_flags(fake_install, tmp_path):
         client.generate("x", image=str(img), reference_image=str(img))
 
 
+def test_several_reference_images(fake_install, tmp_path):
+    imgs = []
+    for n in ("a", "b"):
+        p = tmp_path / f"{n}.png"
+        p.write_bytes(PNG)
+        imgs.append(str(p))
+    (client.model_dir() / client.VISION_FILE).write_bytes(b"x")
+    client.generate("edit", seed=1, reference_image=imgs)
+    cmd = fake_install.calls[0]
+    assert [cmd[i + 1] for i, a in enumerate(cmd) if a == "-r"] == imgs
+    assert cmd.count("--llm_vision") == 1
+    with pytest.raises(client.SDError, match="at most"):
+        client.generate("edit", reference_image=imgs * 3)
+    with pytest.raises(client.SDError, match="no such file"):
+        client.generate("edit", reference_image=[imgs[0], str(tmp_path / "gone.png")])
+
+
 def test_no_image_flags_by_default(fake_install):
     client.generate("a fox", seed=1)
     assert "-i" not in fake_install.calls[0] and "--strength" not in fake_install.calls[0]

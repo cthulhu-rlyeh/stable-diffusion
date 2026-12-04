@@ -21,7 +21,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-s", "--seed", type=int, default=None, help="omit for random")
     p.add_argument("-c", "--count", type=int, default=1, help="1-4, consecutive seeds")
     p.add_argument("-i", "--image", help="starting image (img2img)")
-    p.add_argument("-r", "--ref", dest="reference_image", help="edit this image following the prompt")
+    p.add_argument("-r", "--ref", action="append", dest="reference_image", help="edit this image following the prompt; repeat for several references")
     p.add_argument("--strength", type=float, default=client.DEFAULT_STRENGTH, help="img2img strength 0-1")
     p.add_argument("-l", "--lora", action="append", dest="loras", help="NAME or NAME:WEIGHT; repeatable")
     p.add_argument("--list-loras", action="store_true", help="list available LoRAs, then exit")
@@ -43,7 +43,7 @@ def main(argv: list[str] | None = None) -> int:
     if not 1 <= args.count <= 4:
         parser.error("count must be between 1 and 4")
     try:
-        base = client.safe_seed(args.seed, args.count, args.image, args.reference_image)
+        base = client.safe_seed(args.seed, args.count, args.image, *(args.reference_image or []))
         if base != args.seed:
             print(f"seed changed to {base}: {args.seed} matches the source image", flush=True)
         for i in range(args.count):
