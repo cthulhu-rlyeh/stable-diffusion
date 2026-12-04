@@ -7,6 +7,7 @@ Purpose of this repo: **set up and maintain** the local MCP server/tooling that 
 - `sd_mcp/client.py` - builds and runs the `sd-cli` subprocess (validation, saving). All logic lives here so it is unit-testable.
 - `sd_mcp/server.py` - thin MCP wrapper (`generate_image`, `server_status`). Uses `mcp` 2.x: `from mcp.server.mcpserver import MCPServer, Image` (FastMCP no longer exists).
 - `tests/` - `pytest` with `subprocess.run` faked. Run: `.venv/Scripts/python.exe -m pytest`.
+- `skills/image/SKILL.md` - the `/image` skill (source of truth, tracked here). A small pointer skill at `~/.claude/skills/image/SKILL.md` (outside the repo) tells any chat on this machine to read it. Update it whenever defaults or LoRA guidance change.
 - `.mcp.json` - registers the MCP server for Claude Code. `samples/` holds generated images (gitignored).
 - `bin/` (stable-diffusion.cpp CUDA build) and `models/` (Qwen-Image-2.1 GGUFs) are gitignored; the README lists exactly what goes in them.
 
