@@ -15,6 +15,8 @@ If the user passes `/image <text>`, treat the text as the request and write a go
 
 ## Workflow
 
+0. For anything beyond a plain one-shot prompt (edits, stacking LoRAs, specific looks, fixing a miss), read `C:\projects\stable-diffusion\RECOMMENDATIONS.md` first: tested advice on prompting, editing and LoRAs. It is also returned by `list_loras`.
+
 1. Write a detailed natural-language prompt: subject, setting, lighting, style. Put any text to render in double quotes; the model spells it well.
 2. Call `generate_image` (returns a job id immediately; jobs run one at a time).
 3. Call `get_result` after 1 minute, then once a minute until done. Do not poll faster. For several images queue them all, then check.
@@ -27,7 +29,7 @@ If the user passes `/image <text>`, treat the text as the request and write a go
 - **Larger image:** set width/height (multiples of 32, 256-2048). With Lightning, 1024x1024 costs only ~5 s more than 512.
 - **Meme / casual phone-photo look:** `loras=["qwen21-lightning-4step", "lbxstyle-qwen-image-2.1-step-1890:0.8"]` and start the prompt with `lbxstyle.` A custom `loras` list replaces the default, so keep Lightning in it.
 - **No LoRA / classic quality mode:** `loras=[]` gives 20 steps, CFG 6.
-- **Other LoRAs:** call `list_loras` first; it returns `loras/CATALOG.md` with per-LoRA settings, triggers and test notes. Lightning stacks fine with the phone, Fusal, Consistency and Omni LoRAs.
+- **Other LoRAs:** call `list_loras` first; it returns `loras/CATALOG.md` (per-LoRA settings, triggers) and `RECOMMENDATIONS.md` (testing advice). Lightning stacks fine with the phone, Fusal, Consistency and Omni LoRAs.
 - **Edit an existing image** (keep it recognisable): `reference_image=<absolute path>` (or a list of up to 4; prompt says "image 1", "image 2"); the prompt states the change only. Never reuse the source image's seed.
 - **Restyle / loosely inspired by an image (img2img):** `image=<absolute path>`, `strength` 0.3 stays close, 0.75 default, 1.0 ignores it; match width/height to the image's aspect ratio. Weak at large mood changes; prefer edit mode for those.
 - Paths must be absolute.
@@ -37,7 +39,3 @@ If the user passes `/image <text>`, treat the text as the request and write a go
 - `server_status` checks that `sd-cli.exe` and the model files are present. After code changes to `sd_mcp/`, the MCP server must be restarted (restart Claude) to pick them up.
 - A CUDA "shared object initialization failed" error usually means another program (a game) is holding VRAM; retry after closing it.
 - Hard to fix: if a job runs far longer than ~2 minutes at 512x512, `cancel_job` it and retry.
-
-## Keeping this current
-
-When tests change the defaults or a LoRA is added/tested, update `CLAUDE.md`, `loras/CATALOG.md` and this file together, then commit.

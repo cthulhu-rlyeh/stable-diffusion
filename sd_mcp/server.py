@@ -14,7 +14,9 @@ mcp = MCPServer(
         "defaults (size, steps, CFG, Lightning LoRA, random seed) are tuned: do not override them "
         "unless the user explicitly asks. Renders are slow, so "
         "generate_image only queues a background job and returns at once. Call get_result "
-        "after 1 minute, then once a minute until done. Jobs run one at a time."
+        "after 1 minute, then once a minute until done. Jobs run one at a time. "
+        "Tested advice on prompting, editing and LoRA stacking is in RECOMMENDATIONS.md at the repo root "
+        "(also returned by list_loras); read it before edits, LoRA use or when a result misses the request."
     ),
 )
 
@@ -44,6 +46,10 @@ async def generate_image(
     the user explicitly asks for something different. The defaults were tuned for
     speed/quality: 512x512 with the Lightning 4-step LoRA (4 steps, CFG 1, ~40 s).
     Do not raise size or steps "for quality" on your own.
+
+    Before edits, LoRA use, or fixing a result that missed the prompt, read
+    RECOMMENDATIONS.md (repo root; also returned by list_loras): tested advice on
+    prompting, editing and stacking.
 
     width/height: multiples of 32, 256-2048. Default is 512x512 (fast, low VRAM);
     pass 1024 or more only when the user asks for a larger image.
@@ -112,12 +118,13 @@ async def cancel_job(job_id: str) -> str:
 @mcp.tool()
 async def list_loras() -> str:
     """List the LoRAs available to generate_image, with the catalog of settings,
-    trigger words and test notes. Read it before choosing a LoRA."""
+    trigger words and sources, plus the testing recommendations. Read it before
+    choosing a LoRA."""
     names = client.list_loras()
     listing = "\n".join(names) if names else f"no LoRAs in {client.lora_dir()}"
-    catalog = client.lora_dir() / "CATALOG.md"
-    if catalog.is_file():
-        listing += f"\n\n{catalog}\n{catalog.read_text(encoding='utf-8')}"
+    for path in (client.lora_dir() / "CATALOG.md", client.ROOT / "RECOMMENDATIONS.md"):
+        if path.is_file():
+            listing += f"\n\n{path}\n{path.read_text(encoding='utf-8')}"
     return listing
 
 

@@ -1,11 +1,16 @@
 # stable-diffusion
 
-A small MCP server so Claude can generate images from chat using a local [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) build and Qwen-Image-2.1 on the local GPU. Generation is one-shot: each call spawns `sd-cli`, which loads the model, renders one image and exits, so nothing stays resident between requests.
+A small MCP server so Claude can generate images from chat using a local [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) build and Qwen-Image-2.1 on the local GPU. Generation is one-shot: each call spawns `sd-cli`, which loads the model, renders and exits, so nothing stays resident between requests.
 
-- `sd_mcp/client.py` - builds and runs the `sd-cli` command, validates input, saves images.
-- `sd_mcp/server.py` - MCP wrapper (`generate_image`, `server_status`).
+- `sd_mcp/client.py` - builds and runs the `sd-cli` command, validates input, applies defaults, saves images.
+- `sd_mcp/server.py` - MCP wrapper (tools `generate_image`, `get_result`, `cancel_job`, `list_loras`, `clean_samples`, `server_status`).
+- `sd_mcp/jobs.py`, `sd_mcp/cleanup.py`, `sd_mcp/cli.py` - background jobs, Recycle Bin cleanup, the `sd` command line.
+- `loras/` - LoRA files (gitignored) and `CATALOG.md`, the list of installed LoRAs and how to use them.
+- `RECOMMENDATIONS.md` - tested advice for using the tool (defaults, prompting, editing, LoRAs). `CLAUDE.md` - notes for maintaining the repo.
 - `tests/` - unit tests for the client (`pytest`, no GPU needed; `subprocess.run` is faked).
 - `bin/`, `models/` - the sd.cpp binary and model files (gitignored, see below).
+
+Tested advice on using the tool (defaults, prompting, editing, LoRAs) is in [RECOMMENDATIONS.md](RECOMMENDATIONS.md).
 
 ## Command line
 
@@ -20,11 +25,11 @@ Flags: `-n` negative prompt, `-W`/`-H` size, `--steps`, `--cfg`, `-s` seed, `-c`
 
 ## LoRAs
 
-Put LoRA files in `loras/` (gitignored; override with `SD_LORA_DIR`). Select them with `generate_image(loras=["name:0.8"])` or `sd "prompt" -l name:0.8` (repeatable), and list them with the `list_loras` tool or `sd --list-loras`. The output reports how many LoRA tensors `sd-cli` applied.
+Put LoRA files in `loras/` (gitignored; override with `SD_LORA_DIR`; see `loras/README.md` and `loras/CATALOG.md`). Select them with `generate_image(loras=["name:0.8"])` or `sd "prompt" -l name:0.8` (repeatable), and list them with the `list_loras` tool or `sd --list-loras`. The output reports how many LoRA tensors `sd-cli` applied.
 
 ## Background jobs
 
-The MCP `generate_image` tool queues a job and returns at once; `get_result` (check after 1 minute, then once a minute) returns status, the log tail or the images. State and logs are in `samples/jobs/`. `cancel_job` stops a queued or running job. A job is lost if the server stops. Before each new job, images and finished job files older than 7 days are moved to the Recycle Bin (`clean_samples` tool; `dry_run` previews). An edit that asks for the source image's own seed gets a different one, since reusing it degrades the output. The `sd` command still runs in the foreground.
+The MCP `generate_image` tool queues a job and returns at once; `get_result` returns status, the log tail or the images. State and logs are in `samples/jobs/`. `cancel_job` stops a queued or running job. A job is lost if the server stops. Before each new job, images and finished job files older than 7 days are moved to the Recycle Bin (`clean_samples` tool; `dry_run` previews). The `sd` command still runs in the foreground.
 
 ## Local setup
 
@@ -35,7 +40,7 @@ python -m venv .venv
 ```
 
 `.mcp.json` registers the MCP server for Claude Code in this directory. Optional environment variables:
-`SD_CLI` (default `bin/sd-cli.exe`), `SD_MODEL_DIR` (default `models/qwen-image-2.1`) and `SD_OUTPUT_DIR` (default `samples/`).
+`SD_CLI` (default `bin/sd-cli.exe`), `SD_MODEL_DIR` (default `models/qwen-image-2.1`), `SD_OUTPUT_DIR` (default `samples/`) and `SD_LORA_DIR` (default `loras/`).
 
 ## Binary and models
 

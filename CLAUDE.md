@@ -1,15 +1,26 @@
 # CLAUDE.md
 
-Purpose of this repo: **set up and maintain** the local MCP server/tooling that lets Claude generate images from chat. The user plans to use SD only through Claude.
+Purpose of this repo: **set up and maintain** the local MCP server/tooling that lets Claude generate images from chat. The user plans to use SD only through Claude. This file is for building and maintaining the repo; guidance on *using* the tool is in [RECOMMENDATIONS.md](RECOMMENDATIONS.md), which you should read before generating or editing images.
+
+## Documentation map
+
+Keep each kind of information in its own place:
+- `RECOMMENDATIONS.md` (repo root): how to use the tool well: defaults rule, image input, polling, prompting/editing advice, which LoRA to pick. New test findings go here as advice, not as a log of the test.
+- `loras/CATALOG.md`: deliberately light. The installed LoRAs and what is needed to use them (name, strength, settings, trigger words, usability notes, license) plus a Sources table. No advice or test logs.
+- `CLAUDE.md` (this file): building, layout, maintenance rules, gotchas.
+- `README.md`: setup, CLI and a reference of what exists.
+- `skills/image/SKILL.md`: the `/image` workflow; it defers to RECOMMENDATIONS.md instead of restating findings. A small pointer skill at `~/.claude/skills/image/SKILL.md` (outside the repo) tells any chat on this machine to read it.
+
+Pointers to RECOMMENDATIONS.md exist in the MCP server instructions and `generate_image` docstring (`server.py`), in `list_loras` (which returns CATALOG.md and RECOMMENDATIONS.md), in SKILL.md and in the README. Keep them when editing. When the defaults change, update `client.py`, the server docstrings, RECOMMENDATIONS.md, SKILL.md and the README together.
 
 ## Layout
 
-- `sd_mcp/client.py` - builds and runs the `sd-cli` subprocess (validation, saving). All logic lives here so it is unit-testable.
-- `sd_mcp/server.py` - thin MCP wrapper (`generate_image`, `server_status`). Uses `mcp` 2.x: `from mcp.server.mcpserver import MCPServer, Image` (FastMCP no longer exists).
+- `sd_mcp/client.py` - builds and runs the `sd-cli` subprocess (validation, defaults, saving). All logic lives here so it is unit-testable.
+- `sd_mcp/server.py` - thin MCP wrapper (tools: `generate_image`, `get_result`, `cancel_job`, `list_loras`, `clean_samples`, `server_status`). Uses `mcp` 2.x: `from mcp.server.mcpserver import MCPServer, Image` (FastMCP no longer exists).
+- `sd_mcp/jobs.py` - background job queue and state files in `samples/jobs/`; `sd_mcp/cleanup.py` - Recycle Bin cleanup; `sd_mcp/cli.py` + `sd.cmd` - foreground command line sharing the client's defaults.
 - `tests/` - `pytest` with `subprocess.run` faked. Run: `.venv/Scripts/python.exe -m pytest`.
-- `skills/image/SKILL.md` - the `/image` skill (source of truth, tracked here). A small pointer skill at `~/.claude/skills/image/SKILL.md` (outside the repo) tells any chat on this machine to read it. Update it whenever defaults or LoRA guidance change.
 - `.mcp.json` - registers the MCP server for Claude Code. `samples/` holds generated images (gitignored).
-- `bin/` (stable-diffusion.cpp CUDA build) and `models/` (Qwen-Image-2.1 GGUFs) are gitignored; the README lists exactly what goes in them.
+- `bin/` (stable-diffusion.cpp CUDA build), `models/` (Qwen-Image-2.1 GGUFs) and `loras/*.safetensors` are gitignored; the README lists exactly what goes in `bin/` and `models/`.
 
 ## How generation works
 
@@ -17,26 +28,25 @@ Purpose of this repo: **set up and maintain** the local MCP server/tooling that 
 - Local PC: RTX 5070 Ti (16 GB VRAM, compute capability 12.0), ~31 GB RAM, Windows 11.
 - Model: Qwen-Image-2.1, diffusion `Q8_0` GGUF + Qwen3-VL-8B `Q8_0` GGUF text encoder + bf16 VAE, all in `models/qwen-image-2.1/`. Chosen (2026-10-31) as the top open-weights model on the Artificial Analysis arena that fits 16 GB. License is non-commercial.
 - `--offload-to-cpu` is always passed: weights live in RAM and are moved to the GPU as needed. The log's "VRAM 0.00MB" line at load time is expected, not a sign of CPU fallback.
-- Measured: 1024x1024, 30 steps, cfg 6.0 takes ~80 s (about 12 s model load, ~65 s sampling, ~8 s VAE decode).
-- Image input: `generate_image(image=<path>, strength=0.75)` is plain img2img (`sd-cli -i --strength`), prompt + starting image; no extra weights needed. Instruction-style edit: `generate_image(reference_image=<path>)` (`sd-cli -r`, "EDIT mode"), prompt says what to change and the rest is preserved. Needs the Qwen3-VL vision projector `mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf` in `models/` (passed as `--llm_vision`; ~45 s at 512x512, 20 steps). `image` and `reference_image` are mutually exclusive. `reference_image` also takes a list (max 4, one `-r` each, in order); the prompt refers to them as "image 1", "image 2". Paths must be absolute (sd-cli runs from `bin/`).
-- Sizes must be multiples of 32 (256-2048). Defaults (tuned 2026-12-04): 512x512, **Lightning 4-step LoRA applied automatically (4 steps, CFG 1, ~40 s)**, random seed, euler sampler. `server.generate_image` leaves steps/cfg/loras as `None` and `client.apply_defaults` fills them: omitted `loras` = Lightning; `loras=[]` = none, then 20 steps / CFG 6; explicit values always win.
-- **Claude must not override these defaults** (size, steps, cfg, loras) unless the user explicitly asks; that defeats the tuning. For a meme / casual phone-photo look the user asked for, use `loras=["qwen21-lightning-4step", "lbxstyle-qwen-image-2.1-step-1890:0.8"]` with `lbxstyle` leading the prompt.
-- Test results behind the defaults: at 512x512 Lightning is ~40 s vs 50-64 s for 20 steps with equal or better quality (meme sign text, watercolor, portrait). Lightning + phone LoRA gave the best casual-photo look at the same speed. The old 8-step LoRA (stacked with the phone LoRA it produced garbage) was removed 2026-12-04; Lightning replaces it.
-
+- Image input uses `sd-cli -i --strength` (img2img) and `sd-cli -r` ("EDIT mode", one `-r` per reference, max 4, in order). Edit mode needs the Qwen3-VL vision projector `mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf` in `models/` (passed as `--llm_vision`). sd-cli runs from `bin/`, so paths must be absolute.
+- Defaults live in `client.py`: `server.generate_image` leaves steps/cfg/loras as `None` and `client.apply_defaults` fills them (omitted `loras` = Lightning; `loras=[]` = none, then 20 steps / CFG 6; explicit values win).
+- `client.safe_seed` moves the seed when it matches the seed of a source image (read from the file name), because reusing it degrades edits.
 - LoRAs live in `loras/`; `client.parse_loras` validates `name[:weight]`, and `build_command` adds `<lora:name:weight>` prompt tags plus `--lora-model-dir`.
-
-- MCP generation is asynchronous (`sd_mcp/jobs.py`): `generate_image` returns a job id; check `get_result` after 1 minute, then once a minute until done.
-
+- MCP generation is asynchronous (`sd_mcp/jobs.py`); a job is lost if the server stops.
 - Before every new job, `sd_mcp/cleanup.py` moves images in `samples/` older than 7 days, plus their finished job `.json`/`.log`, to the Windows Recycle Bin (recoverable). Failures never block a render. `clean_samples(dry_run=True)` previews it.
 
-- `loras/CATALOG.md` holds per-LoRA settings and test notes (max 10 LoRAs); update it whenever a LoRA is added or tested. `list_loras` returns it. The catalog also has a "Sources" table (URL + original file name for every LoRA; keep it complete) and a "Check back for updates" note with a last-checked date: when the user asks about updates, or the date is several months old, re-check the sources for newer versions.
+## LoRA maintenance
+
+- Keep at most 10 curated LoRAs (file size).
+- When adding one: add its row to the catalog's Quick pick, Usage notes and Sources tables (URL + original file name; record the original name before renaming the file); check the "LoRA tensors have been applied" line in the result, since a partial count means poor compatibility; put test findings in RECOMMENDATIONS.md. When deleting one, remove its rows. Update "Slots used" in the catalog.
+- Updates: LoRAs for Qwen-Image-2.1 are new and several are early versions (`v0.1`, step checkpoints, "exact-r80"). When the user asks about updates, or the catalog's "Last checked" date is several months old, open each source and look for newer versions, better checkpoints, fixes or new LoRAs worth a slot. Update the date afterwards and say what changed and whether we switched.
 
 ## Gotchas
 
 - **CUDA runtime DLLs are required.** The sd.cpp CUDA zip alone does not include them and this PC has no CUDA toolkit. Without `cudart-sd-bin-win-cu12-x64.zip` unpacked into `bin/`, `ggml-cuda.dll` silently fails to load and sd-cli runs on the CPU at ~270 s per step. Confirm the GPU is in use by looking for `loaded CUDA backend` and `ggml_cuda_init: found 1 CUDA devices` in the output.
 - sd-cli prints progress bars with carriage returns; `client._tail` strips them from error messages.
-- The PNG's text metadata records the parameters used; `bin/sd-cli.exe --image file.png` prints it.
 - The Bash tool runs Git Bash; PowerShell mangles quoting for some commands. Python here is 3.14; the venv is `.venv/` (not committed). Recreate with the README steps.
+- After code changes to `sd_mcp/`, the MCP server must be restarted (restart Claude) to pick them up.
 
 ## Retired: mini02 CPU server
 
